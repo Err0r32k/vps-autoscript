@@ -3305,7 +3305,7 @@ def system_tool_page(session, state, tool_id):
                 + '<p class="muted">Checking is the only network call, '
                   'and only when you ask.</p>'
                 + '<h2>Main Fixupdate</h2>'
-                + '<p>Runs the same GitHub main updater as terminal menu 14 FIXUPDATE. '
+                + '<p>Runs the same GitHub main updater as the terminal FIXUPDATE menu. '
                   'It backs up changed project files and does not run the full installer.</p>'
                 + _system_form(
                     session, "update-script",
@@ -4565,7 +4565,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                 raise ValueError("Cannot find the trusted project Git repository at /root/vps-autoscript.")
             updater = os.path.join(repo, "update.sh")
             if not os.path.isfile(updater):
-                raise ValueError("update.sh is missing. Run menu → 14 FIXUPDATE once from SSH first.")
+                raise ValueError("update.sh is missing. Run FIXUPDATE once from SSH first.")
             unit = "vps-autoscript-main-fixupdate"
             active = subprocess.run(["systemctl", "is-active", "--quiet", unit],
                                     stdout=subprocess.DEVNULL,
