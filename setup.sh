@@ -55,7 +55,7 @@ helper = '''def _insite_manager_menu(state):
     """Open INSITE Manager as a child menu, then return here on exit."""
     executable = shutil.which("insite-vpn")
     if not executable:
-        print(_warn("\\n  INSITE Manager is not installed."))
+        print(_warn("\n  INSITE Manager is not installed."))
         print(_dim("  Run the INSITE setup repair command to install it."))
         _pause()
         return
@@ -68,7 +68,7 @@ helper = '''def _insite_manager_menu(state):
 
 '''
 if '("INSITE Manager", "repair · diagnose · status"' not in source:
-    anchor = "def interactive(state):\\n    menus = ["
+    anchor = "def interactive(state):\n    menus = ["
     if anchor not in source:
         raise SystemExit("ERROR: main menu anchor not found; refusing to modify menu.")
     if "def _insite_manager_menu(state):" not in source:
