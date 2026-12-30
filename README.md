@@ -95,7 +95,9 @@ cd /root/vps-autoscript
 sudo bash setup.sh
 ```
 
-Choose the menu option to open the manager. The setup entrypoint offers:
+After installation, type `menu` and select **15 — INSITE Manager**.
+It opens the repair/diagnostics submenu and returns to the main menu
+when you exit. The setup entrypoint also offers:
 - **1 — Install / refresh** the full VPS stack and INSITE Manager.
 - **2 — Open management / repair menu** without reinstalling the VPS stack.
 
@@ -126,16 +128,11 @@ AWS Security Groups, DNS providers, or mobile carriers.
 
 ### INSITE repair and diagnostics
 
-The INSITE repair and diagnostics menu is available after installation.
-Open it with:
-
-```bash
-sudo insite-vpn
-```
-
-It provides service checks, OpenVPN repair, safe Repair All, backups and
-diagnostics. Repair All restarts only its allowlisted services and may
-briefly disconnect active VPN sessions. SSH TCP/22 is left untouched.
+Open it from the main menu with **15 — INSITE Manager**. The manager
+provides service checks, OpenVPN repair, safe Repair All, backups and
+diagnostics. Exiting the manager returns to the main `menu`.
+Repair All restarts only its allowlisted services and may briefly
+disconnect active VPN sessions. SSH TCP/22 is left untouched.
 `Reinstall All` currently performs backup + diagnostics only; it does
 not run a destructive full rebuild.
 
