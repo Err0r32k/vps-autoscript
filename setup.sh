@@ -127,6 +127,18 @@ case "${1:-}" in
     install_manager
     exec /usr/local/bin/insite-vpn
     ;;
+  update)
+    need_root
+    if [[ -d "$ROOT/.git" ]]; then
+      git -C "$ROOT" pull --ff-only origin main
+    else
+      echo "Project is not a git checkout: $ROOT" >&2
+      exit 1
+    fi
+    bash "$INSTALLER"
+    install_manager
+    echo "Update completed. Run: menu"
+    ;;
   menu)
     need_root
     exec /usr/local/bin/insite-vpn
@@ -138,6 +150,7 @@ INSITE primary installer
   sudo bash setup.sh             Interactive setup menu
   sudo bash setup.sh install     Install/refresh the complete VPS stack + INSITE
   sudo bash setup.sh repair      Install/update INSITE manager and open its menu
+  sudo bash setup.sh update      Update VPS stack + Web Panel + INSITE Manager
   sudo bash setup.sh menu        Open INSITE manager
 
 The original install.sh remains the full VPS stack installer.
