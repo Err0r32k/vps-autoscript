@@ -45,7 +45,7 @@ candidates = [
 menu_path = next((os.path.realpath(p) for p in candidates
                   if p and os.path.isfile(os.path.realpath(p))), None)
 if not menu_path:
-    print("WARNING: core menu not found; INSITE installed, but option 15 was not added.")
+    print("WARNING: core menu not found; INSITE installed, but option 16 was not added.")
     sys.exit(0)
 
 with open(menu_path, encoding="utf-8") as f:
@@ -99,7 +99,7 @@ except Exception:
     except OSError:
         pass
     raise
-print("Main menu integration check: OK — option 15 INSITE Manager")
+print("Main menu integration check: OK — option 16 INSITE Manager")
 PY
 
   echo "INSITE Manager installation check: OK"
