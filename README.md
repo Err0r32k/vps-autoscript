@@ -81,10 +81,27 @@ OS packages are not downgraded. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Manage it
 
-Type `menu`. Every protocol has its own submenu: create, trial, renew,
-delete, check login, member list, quota and limits, lock, kick, expired
-accounts. A green dot means the service is running *and* its ports are
-listening; amber is partly up, red is down.
+Type `menu` to open the main menu. Every protocol has its own submenu
+for account management:
+
+- Create account or trial account
+- Renew or delete an account
+- Check login / online sessions
+- View the member list
+- Configure or review quota and connection/device limits
+- Lock or unlock an account
+- Kick active sessions
+- Review expired accounts
+
+### Service status indicators
+
+- 🟢 **Green** — the service is running and its configured ports are listening.
+- 🟠 **Amber** — the service is partly up (for example, the process is running but one or more expected ports are not listening).
+- 🔴 **Red** — the service is down, stopped, or unavailable.
+
+These indicators report local service and listening-port status. They do
+not guarantee end-to-end client connectivity through external firewalls,
+AWS Security Groups, DNS providers, or mobile carriers.
 
 There is also an optional **Telegram panel** (admins only) — buttons, not
 commands: dashboard, every protocol, accounts, online users, status,
