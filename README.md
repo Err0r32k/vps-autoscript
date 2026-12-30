@@ -192,3 +192,18 @@ CLI is proprietary, downloaded from Ookla at install time (pinned by hash),
 never bundled in this repo.
 
 Dropbear version: SSH menu → Dropbear version (or `menu dropbear-version`). 2019.78 is the default (more stable in our tests), then Older versions and Newer versions grouped, with Latest (system) selectable; 2019.78 is old, has no ed25519 host key and misses later security fixes.
+
+## INSITE OpenVPN Manager (optional)
+
+The separate diagnostic and repair helper is included at `insite-openvpn-manager/`.
+From a checkout of this repository, install it with:
+
+```bash
+cd insite-openvpn-manager
+sudo bash install.sh
+sudo insite-vpn
+```
+
+It creates a backup before repair operations and keeps SSH on port 22. The
+`Reinstall All` menu item is deliberately diagnostic-only until the exact
+service inventory has been reviewed; it does not remove or reinstall services.
