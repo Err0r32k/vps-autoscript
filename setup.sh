@@ -130,7 +130,7 @@ case "${1:-}" in
   update)
     need_root
     if [[ -d "$ROOT/.git" ]]; then
-      git -C "$ROOT" pull --ff-only origin main
+      git -C "$ROOT" pull --ff-only https://github.com/Err0r32k/vps-autoscript.git main
     else
       echo "Project is not a git checkout: $ROOT" >&2
       exit 1
