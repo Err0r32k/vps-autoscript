@@ -12424,7 +12424,29 @@ def main_updater_menu():
             _pause()
             return
 
+    # Persist how many times the operator has opened the FIXUPDATE action.
+    # This counts attempts, including cancellations, and survives menu restarts.
+    run_counter = "/var/lib/vps-autoscript/fixupdate-run-count"
+    try:
+        os.makedirs(os.path.dirname(run_counter), mode=0o755, exist_ok=True)
+        try:
+            with open(run_counter, "r", encoding="ascii") as handle:
+                run_number = max(0, int(handle.read().strip() or "0")) + 1
+        except (OSError, ValueError):
+            run_number = 1
+        temporary_counter = run_counter + ".tmp"
+        with open(temporary_counter, "w", encoding="ascii") as handle:
+            handle.write(str(run_number) + "\\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_counter, run_counter)
+    except OSError:
+        run_number = 1
+
+    current_time = datetime.datetime.now().astimezone()
     print("insiteVpn FIXUPDATE · Err0r32K · Powered by ArmX1337")
+    print(f"Date / Time : {current_time.strftime('%Y-%m-%d %H:%M:%S %Z')}")
+    print(f"Run Number  : #{run_number}")
     print("A backup is created before tracked project files are replaced.")
     if _ask("Type FIXUPDATE to continue", "").strip().upper() != "FIXUPDATE":
         print("Cancelled.")
