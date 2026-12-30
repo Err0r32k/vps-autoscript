@@ -71,6 +71,12 @@ apt-get update -y && apt-get install -y git && git clone https://github.com/Err0
 
 For non-interactive use, `sudo bash setup.sh install` runs the full installer; `sudo bash setup.sh repair` opens the manager.
 
+To update the VPS stack, Web Panel and INSITE Manager together, run:
+
+```bash
+cd /root/vps-autoscript && sudo bash setup.sh update
+```
+
 **Versions and updates** — a verified install records its version
 (`menu version`). **System & Tools → Update script**, in the terminal or
 Telegram, checks the released versions and can update, repair/reinstall
@@ -128,7 +134,7 @@ AWS Security Groups, DNS providers, or mobile carriers.
 
 ### INSITE repair and diagnostics
 
-Open it from the main menu with **15 — INSITE Manager**. The manager
+Open it from the main menu with **16 — INSITE Manager**. The manager
 provides service checks, OpenVPN repair, safe Repair All, backups and
 diagnostics. Exiting the manager returns to the main `menu`.
 Repair All restarts only its allowlisted services and may briefly
