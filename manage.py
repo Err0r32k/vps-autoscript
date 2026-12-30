@@ -12426,7 +12426,7 @@ def main_updater_menu():
 
     print("insiteVpn FIXUPDATE · Err0r32K · Powered by ArmX1337")
     print("A backup is created before tracked project files are replaced.")
-    if _ask("Type UPDATE to continue", "").strip().upper() != "UPDATE":
+    if _ask("Type FIXUPDATE to continue", "").strip().upper() != "FIXUPDATE":
         print("Cancelled.")
         return
     result = subprocess.run(["bash", updater], cwd=repo)
@@ -12453,7 +12453,7 @@ def interactive(state):
         ("Telegram Bot", "panel", lambda: _telegram_menu(state)),
         ("Banner Message", "SSH welcome · rules",
          lambda: _banner_menu(state)),
-        ("14 FIXUPDATE", "GitHub · safe backup · main updater",
+        ("FIXUPDATE", "GitHub · safe backup · main updater",
          main_updater_menu),
         ("Web Panel", f"HTTPS {WEB_PANEL_PORT}",
          lambda: _web_panel_menu(state)),
