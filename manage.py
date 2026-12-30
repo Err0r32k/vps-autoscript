@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Account and service manager for vps-autoscript.
+"""Account and service manager for unified-vps-panel.
+
+The panel edition of techclin/vps-autoscript: the same stack and this
+same manager, plus the HTTPS web panel in web_panel.py (port 2083, first
+visit guarded by a one-time setup code; see web_panel_control below). State,
+service and environment names keep the vps-autoscript spelling on
+purpose, so do not install both scripts on one VPS.
 
 Original code. One JSON state file is the source of truth; the Xray config
 is rendered from that state, tested with the xray binary when present, and
@@ -41,7 +47,9 @@ VPS_AUTOSCRIPT_XRAY_ACCESS_LOG, VPS_AUTOSCRIPT_ETC_DIR,
 VPS_AUTOSCRIPT_DOWNLOAD_TOKEN, VPS_AUTOSCRIPT_TELEGRAM_ENV,
 VPS_AUTOSCRIPT_WEBROOT, VPS_AUTOSCRIPT_SYSTEMD_DIR, VPS_AUTOSCRIPT_SHADOW,
 VPS_AUTOSCRIPT_AUTO_REBOOT, VPS_AUTOSCRIPT_LOCALTIME,
-VPS_AUTOSCRIPT_TIMEZONE_FILE,
+VPS_AUTOSCRIPT_TIMEZONE_FILE, VPS_AUTOSCRIPT_VERSION_FILE,
+VPS_AUTOSCRIPT_RAW_BASE, VPS_AUTOSCRIPT_VERSIONS_URL,
+VPS_AUTOSCRIPT_PORTS_STATE, VPS_AUTOSCRIPT_UFW_DEFAULTS,
 and VPS_AUTOSCRIPT_TEST=1, which drops the root requirement and skips
 system-mutating commands (systemctl, useradd, certbot and friends) so the
 state/config logic can be unit-tested in a temp directory.
@@ -111,26 +119,34 @@ OPENVPN_MGMT = {"tcp": 10020, "udp": 10021}
 SLOWDNS_SETUP = os.environ.get(
     "VPS_AUTOSCRIPT_SLOWDNS_SETUP",
     "/usr/local/lib/vps-autoscript/slowdns-setup.sh")
-# The release version itself lives only in install.sh (SCRIPT_VERSION);
-# this file reads the marker a verified install wrote, so the two can
-# never disagree about what is actually on the box.
-EDITION = "vps-autoscript"
-# Display branding only. EDITION above stays the internal id in the
-# version marker, manifest, state and update/rollback checks; these
-# are what people see, shared by the terminal and Telegram (which
-# imports this module). install.sh carries the same words literally,
-# because it runs before this file exists on the box.
+# Versioning. SCRIPT_VERSION itself lives only in install.sh; this file
+# knows the edition, reads the marker the installer writes after its
+# verification passes, and resolves releases through versions.json on
+# main (see RELEASING.md). A release download is always REPO_RAW_BASE
+# plus the exact commit the manifest names, never a branch and never
+# client input; VPS_AUTOSCRIPT_RAW is the installer's own override,
+# set for it in run_update.
+EDITION = "unified-vps-panel"
+# Display names only. EDITION, repo, state, service, file, unit and
+# environment names, and update/rollback logic, keep their old spelling.
 BRAND = "© TECHCLIN"
-DISPLAY_NAME = "VPS-AUTOSCRIPT"
-BRAND_PROTOCOLS = "Xray · SSH · Hysteria2 · DNSTT"
+DISPLAY_NAME = "UNIFIED VPS"
+PROTOCOL_LINE = "Xray · SSH · Hysteria2 · DNSTT"
+STATE_VERSION = 2
 VERSION_FILE = os.environ.get("VPS_AUTOSCRIPT_VERSION_FILE",
                               f"{ETC_DIR}/version.json")
 REPO_RAW_BASE = os.environ.get(
     "VPS_AUTOSCRIPT_RAW_BASE",
-    "https://raw.githubusercontent.com/techclin/vps-autoscript").rstrip("/")
+    "https://raw.githubusercontent.com/techclin/unified-vps-panel"
+).rstrip("/")
 VERSIONS_URL = os.environ.get("VPS_AUTOSCRIPT_VERSIONS_URL",
                               f"{REPO_RAW_BASE}/main/versions.json")
-REPO_RAW = os.environ.get("VPS_AUTOSCRIPT_RAW", f"{REPO_RAW_BASE}/main")
+ROLLBACK_WARNING = (
+    "Rollback reruns that version's installer, keeping accounts, "
+    "settings and certificates. It is not a snapshot: OS packages "
+    "are not downgraded, newer files or units may remain, and an old "
+    "installer may refuse a newer OS. An automatic backup is taken "
+    "first, and nothing runs if that backup fails.")
 OPENVPN_STATUS_LOGS = os.environ.get(
     "VPS_AUTOSCRIPT_OPENVPN_STATUS",
     "/var/log/openvpn-tcp-status.log,/var/log/openvpn-udp-status.log").split(",")
@@ -201,10 +217,6 @@ SSH_ACCOUNTING_PATH = os.environ.get(
     "VPS_AUTOSCRIPT_SSH_ACCOUNTING", f"{ETC_DIR}/ssh-accounting.json")
 AUTO_REBOOT_PATH = os.environ.get(
     "VPS_AUTOSCRIPT_AUTO_REBOOT", f"{ETC_DIR}/auto-reboot.json")
-PORTS_STATE_PATH = os.environ.get(
-    "VPS_AUTOSCRIPT_PORTS_STATE", f"{ETC_DIR}/ports.json")
-UFW_DEFAULTS_PATH = os.environ.get(
-    "VPS_AUTOSCRIPT_UFW_DEFAULTS", "/etc/default/ufw")
 LOCALTIME_PATH = os.environ.get("VPS_AUTOSCRIPT_LOCALTIME",
                                 "/etc/localtime")
 TIMEZONE_PATH = os.environ.get("VPS_AUTOSCRIPT_TIMEZONE_FILE",
@@ -228,6 +240,19 @@ SPEEDTEST_URL = ("https://install.speedtest.net/app/cli/"
                  "ookla-speedtest-1.2.0-linux-x86_64.tgz")
 SPEEDTEST_SHA256 = "5690596c54ff9bed63fa3732f818a05dbc2db19ad36ed68f21ca5f64d5cfeeb7"
 SPEEDTEST_BIN_SHA256 = "31f1124c5ab8acdae6b9fe1741e704df420f9f2e7d429679fabe62075453c051"
+# Web panel (web_panel.py). The environment names are web_panel.py's own
+# contract, mirrored here so the menu can report and control the panel
+# without importing it: web_panel.py imports this file, so an import
+# back would be circular. Everything here talks to it by subprocess.
+WEB_PANEL_UNIT = "vps-autoscript-web-panel"
+WEB_PANEL_AUTH = os.environ.get("VPS_AUTOSCRIPT_PANEL_AUTH",
+                                f"{ETC_DIR}/web-panel.json")
+try:
+    WEB_PANEL_PORT = int(os.environ.get("VPS_AUTOSCRIPT_PANEL_PORT", "2083"))
+except ValueError:
+    WEB_PANEL_PORT = 2083
+if not 1 <= WEB_PANEL_PORT <= 65535:
+    WEB_PANEL_PORT = 2083
 # The default SSH connection banner. Tunnel apps (DarkTunnel, HTTP
 # Injector and friends) render the server message as Android HTML:
 # plain newlines collapse into one paragraph -- proven in DarkTunnel,
@@ -237,10 +262,10 @@ SPEEDTEST_BIN_SHA256 = "31f1124c5ab8acdae6b9fe1741e704df420f9f2e7d429679fabe6207
 # terminal) gets banner.plain.txt instead, the same text with the tags
 # stripped, regenerated on every banner change. A rerun never
 # overwrites an operator's own banner; only the exact old defaults
-# (the one-liner, the boxed one and the pre-© TECHCLIN one, the last
-# two by hash) are upgraded.
-DEFAULT_BANNER = """<font color="#00E5FF"><b>✦ VPS-AUTOSCRIPT ✦</b></font><br>
-<font color="#B388FF"><b>© TECHCLIN · Premium Tunnel Server</b></font><br>
+# (the one-liner, the boxed one and the pre-branding premium one,
+# the latter two by hash) are upgraded.
+DEFAULT_BANNER = f"""<font color="#00E5FF"><b>✦ {BRAND} ✦</b></font><br>
+<font color="#B388FF"><b>{DISPLAY_NAME} · Premium Tunnel Server</b></font><br>
 <font color="#00E5FF">━━━━━━━━━━━━━━━━━━━━</font><br>
 <font color="#00E676"><b>✓ Welcome — you are connected!</b></font><br>
 <br>
@@ -261,10 +286,9 @@ DEFAULT_BANNER = """<font color="#00E5FF"><b>✦ VPS-AUTOSCRIPT ✦</b></font><b
 OLD_DEFAULT_BANNER = "Authorised tunnel accounts only.\n"
 OLD_BOXED_BANNER_SHA256 = (
     "855f78afba61b423aec06c52162478ad2c57b9faf35722e2f8bebfb1b27cb01d")
-# The v1.0.0 default, identical to today's except its brand line read
-# "Premium Tunnel Server · techclin". Exact hash only, so an operator
-# who edited even one character keeps their own banner.
-OLD_TECHCLIN_BANNER_SHA256 = (
+# The exact v1.0.0 premium default (VPS-AUTOSCRIPT heading), so an
+# untouched banner migrates while any operator edit stays untouched.
+OLD_PRE_BRANDING_BANNER_SHA256 = (
     "1f2565c58f2e2cbb3fe0d76bf404029ca78a2c8249dad7852252a64eecb313aa")
 
 SS_METHOD = "aes-256-gcm"
@@ -299,7 +323,10 @@ OPTIONAL_SERVICES = ["stunnel4", "stunnel", "vps-autoscript-stunnel",
                      "vps-autoscript-reboot.timer",
                      "vps-autoscript-backup.timer",
                      "vps-autoscript-autobackup.timer", "iodine",
-                     "vps-autoscript-slowdns", "udp-custom", DNSTT_UNIT]
+                     "vps-autoscript-slowdns", "udp-custom", DNSTT_UNIT, WEB_PANEL_UNIT]
+# Always-on ports only. The web panel (2083) is deliberately absent: the
+# owner may switch it off, and a disabled panel is not a fault.
+# system_info and ports_report say so separately.
 EXPECTED_TCP_PORTS = [22, 80, 109, 143, 443, 445, 777, 1080, 1081, 1194, 2053, 2087,
                       2096, 2222, 2223, 3128, 8080, 8388, 8443, 8880]
 NAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{1,30}$")
@@ -1176,17 +1203,50 @@ SYSTEM_TOOLS = (
     ("update-script", "Update script", "from GitHub", "job"),
     ("uninstall", "Uninstall", "danger", "danger"),
 )
-# The one grouping of those 19, for every panel: (stable id, title,
-# first option number, last). Nineteen buttons or menu rows at once is
-# a wall, so terminal and Telegram alike show this short index and one
-# page per group -- original numbers, names, hints and order inside,
-# because the pages are sliced from SYSTEM_TOOLS, never copied.
+# The same 19 in four short groups, on every panel: (stable id, label,
+# icon, first option, last option). Numbers stay the terminal's.
 SYSTEM_TOOL_GROUPS = (
-    ("status-performance", "Status & performance", 1, 7),
-    ("domain-tls", "Domain & TLS", 8, 11),
-    ("maintenance-controls", "Maintenance & controls", 12, 17),
-    ("script-danger", "Script & danger", 18, 19),
+    ("status-performance", "Status & performance", "📊", 1, 7),
+    ("domain-tls", "Domain & TLS", "🌐", 8, 11),
+    ("maintenance-controls", "Maintenance & controls", "🧰", 12, 17),
+    ("script-danger", "Script & danger", "⚠️", 18, 19),
 )
+SYSTEM_TOOL_ICONS = {
+    "service-status": "📈", "restart-services": "🔁", "ports": "🔌",
+    "system-information": "🖥", "bandwidth": "📊",
+    "speedtest": "🚀", "speedtest-history": "🕘",
+    "change-domain": "🌐", "fix-tls-certificate": "🔐",
+    "renew-tls-certificate": "♻️", "cloudflare-dns": "☁️",
+    "clear-cache": "🧹", "clear-logs": "🗒", "speed-limit": "🐢",
+    "autokill-multi-login": "🛡", "quic-block": "🎬",
+    "slowdns": "📡", "update-script": "⬆️", "uninstall": "🗑",
+}
+
+
+def system_tool_group(group):
+    """(index 1-4, id, label, icon, first, last) by index or id, or die."""
+    for index, entry in enumerate(SYSTEM_TOOL_GROUPS, 1):
+        if group in (index, entry[0], str(index)):
+            return (index,) + entry
+    die(f"no such system group: {group}")
+
+
+def system_group_tools(group):
+    """[(number, id, label, hint, kind)] for one group, registry order."""
+    _i, _gid, _label, _icon, first, last = system_tool_group(group)
+    return [(number,) + SYSTEM_TOOLS[number - 1]
+            for number in range(first, last + 1)]
+
+
+def system_group_for_tool(tool_id):
+    """The group tuple (as system_tool_group) holding one tool."""
+    for index, entry in enumerate(SYSTEM_TOOL_GROUPS, 1):
+        if any(tid == tool_id
+               for _n, tid, *_r in system_group_tools(index)):
+            return (index,) + entry
+    die(f"no such system tool: {tool_id}")
+
+
 SYSTEM_JOBS_DIR = os.environ.get("VPS_AUTOSCRIPT_SYSTEM_JOBS",
                                  f"{ETC_DIR}/system-jobs")
 UNINSTALL_LOG_PATH = os.environ.get(
@@ -1233,14 +1293,15 @@ SYSTEM_TOOL_DETAILS = {
                     "Speedtest. A very low value can make SSH and the "
                     "panels painful."),
     "autokill-multi-login": AUTOKILL_NOTE,
-    "update-script": ("Check this edition's released versions on GitHub. "
-                      "An update, repair or rollback downloads the "
-                      "installer from that release's exact commit and "
-                      "checks its edition, version and SHA-256 against "
-                      "the release manifest; nothing runs until you "
-                      "confirm that exact file. A backup is taken first, "
-                      "then the installer reruns for the current domain, "
-                      "keeping accounts and settings, and restarts most "
+    "update-script": ("Check this project's released versions on GitHub, "
+                      "update or repair to a released installer, or roll "
+                      "back to a previous one. The installer is downloaded "
+                      "at the exact commit the release manifest names and "
+                      "verified by edition, version and SHA-256; nothing "
+                      "runs until you type RUN (or ROLLBACK) for that exact "
+                      "file. Installing reruns the installer for the "
+                      "current domain, keeping accounts and settings, "
+                      "takes an automatic backup first, and restarts most "
                       "services."),
     "uninstall": ("This deletes every account, the state and this "
                   "project's configs and units. Packages and root SSH "
@@ -1256,6 +1317,22 @@ class ManageError(Exception):
 
 def die(msg):
     raise ManageError(msg)
+
+
+def _web_panel_configured():
+    """A panel password has been set. Cheap on purpose (the dashboard
+    asks on every redraw): web_panel.py writes this file atomically and
+    is the one that judges its contents, in its own status and serve."""
+    try:
+        return os.path.getsize(WEB_PANEL_AUTH) > 0
+    except OSError:
+        return False
+
+
+def _web_panel_url(state):
+    scheme = ("http" if os.environ.get("VPS_AUTOSCRIPT_PANEL_NO_TLS", "")
+              .lower() in ("1", "true", "yes") else "https")
+    return f"{scheme}://{state['domain']}:{WEB_PANEL_PORT}"
 
 
 # --------------------------------------------------------------------------
@@ -1383,9 +1460,9 @@ def banner_plain(text):
 
 
 def _is_old_default_banner(text):
-    return (text == OLD_DEFAULT_BANNER or hashlib.sha256(
-        text.encode("utf-8")).hexdigest() in (OLD_BOXED_BANNER_SHA256,
-                                              OLD_TECHCLIN_BANNER_SHA256))
+    return text == OLD_DEFAULT_BANNER or hashlib.sha256(
+        text.encode("utf-8")).hexdigest() in (
+            OLD_BOXED_BANNER_SHA256, OLD_PRE_BRANDING_BANNER_SHA256)
 
 
 def ensure_banner():
@@ -1441,7 +1518,7 @@ def banner_action(action, text=None):
         return ensure_banner()
     if action == "reset":
         set_banner(DEFAULT_BANNER)
-        print(f"banner reset to the {DISPLAY_NAME} default")
+        print("banner reset to the default")
         return DEFAULT_BANNER
     if action == "disable":
         _enabled, current = read_banner()
@@ -1616,9 +1693,8 @@ _BANNER_ART = [
     " ╚████╔╝ ██║     ███████║",
     "  ╚═══╝  ╚═╝     ╚══════╝",
 ]
-# TECHCLIN in compact block letters, 39 columns a row, shown right of
-# the VPS art when the terminal is wide enough. The same art, word for
-# word, in every edition; only DISPLAY_NAME under it differs.
+
+
 _TECHCLIN_ART = [
     "█████ ████  ███ █  █  ███ █    ███ █  █",
     "  █   ███  █    ████ █    █     █  ██ █",
@@ -1627,46 +1703,28 @@ _TECHCLIN_ART = [
 ]
 
 
-def version_badge(installed=None):
-    """The prominent version, e.g. [ v1.0.1 ]. No marker (or an
-    unusable one) is [ version unknown ], never a guessed number:
-    the marker a verified install wrote is the only source."""
-    label = _version_label(installed)
-    return "[ version unknown ]" if label == "unknown" else f"[ {label} ]"
-
-
-def _brand_rows(width):
-    """© TECHCLIN · edition [ version ], split over two lines rather
-    than clipped when the box is too narrow for one."""
-    name = _head(f"{BRAND} · {DISPLAY_NAME}")
-    badge = _accent(version_badge())
-    one = name + " " + badge
-    return [one] if _vlen(one) <= width - 4 else [name, badge]
-
-
 def _banner(width=None):
-    """The main header. The VPS art is padded to 27 columns; with a
-    2-space gap and a 41-column right side ("© " plus the 39-column
-    TECHCLIN block) that is exactly the inside of a 74-column box, so
-    74 and up gets the full art, 64-73 the VPS art with the branding
-    in plain bold beside it, and anything narrower no big art at all.
-    Nothing is ever clipped: a line that would not fit is left out or
-    put on its own line. _term_width caps at 80, but a wider width
-    asked for directly still renders inside its own box."""
+    """Shared responsive header. At 74+ the 27-column VPS art, a
+    2-space gap and the 41-column © TECHCLIN block fit the box exactly;
+    narrower terminals drop the block letters, then the VPS art, never
+    the brand, edition or honest version badge."""
     width = width or _term_width()
+    inner = width - 4
     badge = version_badge()
     if width < 64:
         rows = [_head(BRAND), _head(DISPLAY_NAME), _accent(badge)]
-        if len(BRAND_PROTOCOLS) <= width - 4:
-            rows.append(_dim(BRAND_PROTOCOLS))
+        if len(PROTOCOL_LINE) <= inner:
+            rows.append(_dim(PROTOCOL_LINE))
         return _box("", rows, width, style="double")
-    room = width - 4 - 27 - 2          # the right side's columns
-    protocols = (_dim(BRAND_PROTOCOLS)
-                 if len(BRAND_PROTOCOLS) <= room else "")
+    room = inner - 29  # VPS art padded to 27, plus the 2-space gap
+    protocols = _dim(PROTOCOL_LINE) if len(PROTOCOL_LINE) <= room else ""
     if width >= 74:
-        side = [_head(("© " if i == 0 else "  ") + row)
-                for i, row in enumerate(_TECHCLIN_ART)]
-        side += [_head(DISPLAY_NAME) + " " + _accent(badge), protocols]
+        side = [_head(("© " if index == 0 else "  ") + row)
+                for index, row in enumerate(_TECHCLIN_ART)]
+        if len(DISPLAY_NAME) + 1 + len(badge) <= room:
+            side += [_head(DISPLAY_NAME) + " " + _accent(badge), protocols]
+        else:  # an implausibly long marker version still gets its badge
+            side += [_head(DISPLAY_NAME), _accent(badge)]
     else:
         side = ["", _head(BRAND), _head(DISPLAY_NAME), _accent(badge),
                 protocols, ""]
@@ -1718,7 +1776,7 @@ def _geo(ip):
             try:
                 request = urllib.request.Request(
                     f"https://ipwho.is/{ip}",
-                    headers={"User-Agent": "vps-autoscript"})
+                    headers={"User-Agent": "unified-vps-panel"})
                 with urllib.request.urlopen(request, timeout=3) as response:
                     data = json.load(response)
                 if data.get("success") is False:
@@ -1846,6 +1904,11 @@ def _status_groups(state=None):
     if state and state.get("dnstt", {}).get("enabled"):
         groups.append(("DNSTT", (DNSTT_UNIT, UDP53_UNIT), (),
                        (("udp", 53), ("udp", 10053)), ()))
+    # Web panel dot once configured or actually running (an unconfigured
+    # panel serving its setup page is up, not missing).
+    if _web_panel_configured() or _unit_active(WEB_PANEL_UNIT):
+        groups.append(("Web panel", (WEB_PANEL_UNIT,), (),
+                       (("tcp", WEB_PANEL_PORT),), ()))
     return groups
 
 
@@ -1912,49 +1975,31 @@ def _service_states(state=None):
     return states
 
 
-def service_status_report(state=None):
-    """Structured functional service status, for panels.
+def service_status_data(state=None):
+    """Functional service groups as data, for a styled panel screen.
 
-    One entry per _status_groups() group, judged by _service_states()
-    and nothing else, so a panel can never call a disabled legacy unit
-    a failure: SSH-SSL is green when any one of its stunnel units serves
-    445/777, and DNSTT that was never enabled is reported off and
-    optional, not red. The terminal's service_status() unit list is a
-    different, deliberately raw report and is unchanged.
-
-    Each entry: label, state ('green', 'amber', 'red', 'unknown' or
-    'off'), optional, detail (what that state actually proves), and the
-    check itself -- units, any_of_units, ports ('tcp 443'), files.
+    Only _service_states' groups: DNSTT appears only when enabled, the
+    web panel only when configured or running, and SSH-SSL is the one
+    stunnel that counts — so an optional tunnel never set up, a panel
+    switched off, or the package's disabled legacy stunnel4 is never
+    reported as a failure here. The terminal's service_status keeps
+    printing raw units, unchanged.
     """
-    details = {
-        "green": "active, and its ports/runtime check passed",
-        "amber": "something is up, but the full functional check "
-                 "did not pass",
-        "red": "nothing in its functional check is up",
-        "unknown": "not checked (no systemctl, or test mode)",
-        "off": "not enabled; optional",
-    }
     states = _service_states(state)
-    groups = {label: (required, any_of, ports, files)
-              for label, required, any_of, ports, files
-              in _status_groups(state)}
-    report = []
-    for label, value in states.items():
-        required, any_of, ports, files = groups.get(
-            label, ((), (), (), ()))
-        value = value if value in details else "unknown"
-        report.append({
-            "label": label, "state": value, "optional": False,
-            "detail": details[value], "units": list(required),
-            "any_of_units": list(any_of),
-            "ports": [f"{proto} {port}" for proto, port in ports],
-            "files": list(files)})
-    if state is not None and not state.get("dnstt", {}).get("enabled") \
-            and "DNSTT" not in states:
-        report.append({"label": "DNSTT", "state": "off", "optional": True,
-                       "detail": details["off"], "units": [],
-                       "any_of_units": [], "ports": [], "files": []})
-    return report
+    services = [{"label": label, "state": value}
+                for label, value in states.items()]
+    return {
+        "services": services,
+        "active": [s for s in services if s["state"] == "green"],
+        "attention": [s for s in services
+                      if s["state"] in ("amber", "red")],
+        "unknown": [s for s in services if s["state"] is None],
+        "counts": {name: sum(1 for s in services if s["state"] == value)
+                   for name, value in (("active", "green"),
+                                       ("amber", "amber"), ("red", "red"),
+                                       ("unknown", None))},
+        "total": len(services),
+    }
 
 
 def _account_counts(state):
@@ -2107,12 +2152,21 @@ def _dashboard(state, width=None):
 
 def _mini_header(state, title, width=None, note=""):
     width = width or _term_width()
+    inner = width - 4
+    badge = version_badge()
+    brand = _head(BRAND) + _dim(" · ") + _head(DISPLAY_NAME)
+    details = (f"{state['domain']}  ·  {server_ipv4() or ''}  ·  "
+               f"{datetime.datetime.now():%a %d %b · %H:%M}")
     rows = [_head(title) + (_dim(f"   {note}") if note else "")]
-    rows += _brand_rows(width)
-    rows.append(_dim(_clip(f"{state['domain']}  ·  "
-                           f"{server_ipv4() or ''}  ·  "
-                           f"{datetime.datetime.now():%a %d %b · %H:%M}",
-                           width - 4)))
+    if _vlen(brand) + 1 + len(badge) <= inner:
+        rows.append(brand + " " + _accent(badge))
+        rows.append(_dim(_clip(details, inner)))
+    else:
+        # Narrow and version unknown: the badge leads the next line, so
+        # clipping can only shorten the domain/IP/date tail.
+        rows.append(brand)
+        rows.append(_accent(badge)
+                    + _dim(_clip(f"  ·  {details}", inner - len(badge))))
     return _box("", rows, width, style="double")
 
 
@@ -2172,7 +2226,7 @@ def migrate_state(state):
     state.setdefault("rclone_remote", "")
     state.setdefault("telegram_notify", True)
     state["block_quic"] = bool(state.get("block_quic", False))
-    state["version"] = 2
+    state["version"] = STATE_VERSION
     return state
 
 
@@ -5887,6 +5941,9 @@ def restart_services():
             # start times out after five minutes because our config is
             # foreground, and its orphan keeps the ports from our unit.
             continue
+        if svc == WEB_PANEL_UNIT and not _unit_active(WEB_PANEL_UNIT):
+            continue  # switched off: a stack restart
+            # must never be what turns the panel on
         if unit_exists(svc):
             units.append(svc)
         elif svc in SERVICES and not TEST_MODE:
@@ -5895,7 +5952,7 @@ def restart_services():
         print("restart skipped in test mode")
         return
     if not units:
-        die("no vps-autoscript units found; is this the installed server?")
+        die("no stack units found; is this the installed server?")
     system_run(["systemctl", "restart", *units])
     print("restarted: " + ", ".join(units))
 
@@ -5924,15 +5981,66 @@ def listening_ports(proc_root="/proc"):
     return found
 
 
-def system_information(state):
-    """Everything system_info() prints, structured for panels.
+def system_info_data(state):
+    """System information as data, for a styled panel screen.
 
-    The terminal report below is rendered from this and only this, so
-    the two cannot disagree; a panel adds presentation, never facts.
-    The CPU model comes from /proc/cpuinfo via _cpu_model() ('unknown'
-    when the kernel does not name one) and is the one field the
-    terminal report does not print.
+    The same reads system_info prints, plus the CPU model the terminal
+    dashboard already reads from /proc/cpuinfo — nothing invented, and
+    no vnstat table (bandwidth has its own screen). system_info itself
+    is unchanged.
     """
+    os_release = _read_kv_file("/etc/os-release", "=")
+    mem = {}
+    for key, value in _read_kv_file("/proc/meminfo").items():
+        try:
+            mem[key] = int(value.split()[0]) * 1024
+        except (ValueError, IndexError):
+            pass
+    disk = shutil.disk_usage("/")
+    ports = listening_ports()
+    marker = installed_version()
+    return {
+        "domain": state["domain"], "edition": EDITION,
+        "brand": BRAND, "display_name": DISPLAY_NAME,
+        "marker": marker, "version_label": version_label(marker),
+        "version_badge": version_badge(marker),
+        "os": os_release.get("PRETTY_NAME", "unknown"),
+        "kernel": os.uname().release, "arch": os.uname().machine,
+        "cpu": _cpu_model(), "cpu_count": os.cpu_count() or 1,
+        "ram_total": mem.get("MemTotal", 0),
+        "ram_available": mem.get("MemAvailable", 0),
+        "swap_total": mem.get("SwapTotal", 0),
+        "disk_total": disk.total, "disk_used": disk.used,
+        "disk_free": disk.free, "uptime": _human_uptime(),
+        "load": tuple(round(n, 2) for n in os.getloadavg()),
+        "cert_days": _cert_days(),
+        "accounts": {
+            "ssh": len(state["ssh"]), "xray": len(state["xray"]),
+            "hysteria": len(state.get("hysteria", [])),
+            "disabled": sum(1 for a in state["xray"]
+                            + state.get("hysteria", [])
+                            if a.get("disabled"))},
+        "tcp_listening": [p for p in EXPECTED_TCP_PORTS
+                          if p in ports["tcp"]],
+        "tcp_missing": [p for p in EXPECTED_TCP_PORTS
+                        if p not in ports["tcp"]],
+        "udp_listening": [p for p in (443, 1194, 8388, 10053)
+                          if p in ports["udp"]],
+        "hysteria_unit": _unit_state(HYSTERIA_UNIT),
+        "udp53_unit": _unit_state(UDP53_UNIT),
+        "dnstt_unit": _unit_state(DNSTT_UNIT),
+        "dnstt_domain": (state.get("dnstt", {}).get("domain")
+                         if state.get("dnstt", {}).get("enabled") else None),
+        "hopping": _hopping_redirect(),
+        "web_panel": {"url": _web_panel_url(state),
+                      "configured": _web_panel_configured(),
+                      "unit": _unit_state(WEB_PANEL_UNIT),
+                      "port": WEB_PANEL_PORT,
+                      "listening": WEB_PANEL_PORT in ports["tcp"]},
+    }
+
+
+def system_info(state):
     os_release = {}
     try:
         with open("/etc/os-release", encoding="utf-8") as fh:
@@ -5952,101 +6060,68 @@ def system_information(state):
         pass
     try:
         with open("/proc/uptime", encoding="utf-8") as fh:
-            uptime = str(datetime.timedelta(
-                seconds=int(float(fh.read().split()[0]))))
+            uptime = datetime.timedelta(seconds=int(float(fh.read().split()[0])))
     except (OSError, ValueError, IndexError):
         uptime = "unknown"
     disk = shutil.disk_usage("/")
+    print(f"domain:  {state['domain']}")
+    marker = installed_version()
+    print(f"script:  {BRAND} {DISPLAY_NAME} {version_badge(marker)}"
+          + (f", installed {marker['installed_at']}"
+             if marker["installed_at"] else "")
+          + ("" if marker["known"]
+             else " (no usable version marker; check for an update)"))
+    print(f"OS:      {os_release.get('PRETTY_NAME', 'unknown')}  "
+          f"kernel {os.uname().release}  {os.uname().machine}")
+    if meminfo:
+        print(f"RAM:     {format_bytes(meminfo.get('MemTotal', 0))} total, "
+              f"{format_bytes(meminfo.get('MemAvailable', 0))} available, "
+              f"swap {format_bytes(meminfo.get('SwapTotal', 0))}")
+    print(f"disk /:  {format_bytes(disk.used)} used of "
+          f"{format_bytes(disk.total)} ({format_bytes(disk.free)} free)")
+    print(f"uptime:  {uptime}   load {', '.join(f'{n:.2f}' for n in os.getloadavg())}")
+    disabled = sum(1 for a in state["xray"] + state.get("hysteria", [])
+                   if a.get("disabled"))
+    print(f"accounts: {len(state['ssh'])} ssh, {len(state['xray'])} xray, "
+          f"{len(state.get('hysteria', []))} hysteria "
+          f"({disabled} disabled)")
     ports = listening_ports()
-    vnstat = ""
-    if shutil.which("vnstat") and not TEST_MODE:
-        try:
-            result = subprocess.run(["vnstat", "--short"], capture_output=True,
-                                    text=True, timeout=15)
-            vnstat = result.stdout.strip()
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    return {
-        "edition": EDITION, "installed": installed_version(),
-        "domain": state["domain"],
-        "os": os_release.get("PRETTY_NAME", "unknown"),
-        "kernel": os.uname().release, "machine": os.uname().machine,
-        "cpu_model": _cpu_model(), "cpu_count": os.cpu_count(),
-        "memory": ({"total": meminfo.get("MemTotal", 0),
-                    "available": meminfo.get("MemAvailable", 0),
-                    "swap": meminfo.get("SwapTotal", 0)}
-                   if meminfo else None),
-        "disk": {"used": disk.used, "total": disk.total, "free": disk.free},
-        "uptime": uptime, "load": list(os.getloadavg()),
-        "accounts": {**_account_counts(state),
-                     "xray": len(state["xray"]),
-                     "disabled": sum(
-                         1 for a in state["xray"]
-                         + state.get("hysteria", []) if a.get("disabled"))},
-        "tcp_listening": [p for p in EXPECTED_TCP_PORTS
-                          if p in ports["tcp"]],
-        "tcp_missing": [p for p in EXPECTED_TCP_PORTS
-                        if p not in ports["tcp"]],
-        "udp_listening": [p for p in (443, 1194, 8388, 10053)
-                          if p in ports["udp"]],
-        # 53 and the hopping range cannot be read off a socket list:
-        # resolved owns a 53 of its own, and a redirect is not a listener.
-        "hysteria_unit": _unit_state(HYSTERIA_UNIT),
-        "udp443_listening": 443 in ports["udp"],
-        "udp53_unit": _unit_state(UDP53_UNIT),
-        "dnstt_unit": _unit_state(DNSTT_UNIT),
-        "dnstt_domain": (state["dnstt"]["domain"]
-                         if state.get("dnstt", {}).get("enabled") else None),
-        "hopping_redirect": _hopping_redirect(),
-        "vnstat": vnstat,
-    }
-
-
-def system_info(state):
-    info = system_information(state)
-    installed = info["installed"]
-    print(f"script:  {DISPLAY_NAME} {version_badge(installed)}"
-          f"  ({EDITION})"
-          + (f"  installed {installed['installed_at']}"
-             if installed["installed_at"] else "")
-          + (f"  ({installed['note']})" if installed["note"] else ""))
-    if installed["installer_sha256"]:
-        print(f"         installer sha256 {installed['installer_sha256']}")
-    print(f"domain:  {info['domain']}")
-    print(f"OS:      {info['os']}  "
-          f"kernel {info['kernel']}  {info['machine']}")
-    if info["memory"]:
-        print(f"RAM:     {format_bytes(info['memory']['total'])} total, "
-              f"{format_bytes(info['memory']['available'])} available, "
-              f"swap {format_bytes(info['memory']['swap'])}")
-    print(f"disk /:  {format_bytes(info['disk']['used'])} used of "
-          f"{format_bytes(info['disk']['total'])} "
-          f"({format_bytes(info['disk']['free'])} free)")
-    load = ", ".join(f"{n:.2f}" for n in info["load"])
-    print(f"uptime:  {info['uptime']}   load {load}")
-    accounts = info["accounts"]
-    print(f"accounts: {accounts['ssh']} ssh, {accounts['xray']} xray, "
-          f"{accounts['hysteria']} hysteria "
-          f"({accounts['disabled']} disabled)")
-    print("TCP listening: "
-          + (", ".join(str(p) for p in info["tcp_listening"]) or "none"))
-    if info["tcp_missing"]:
+    missing = [p for p in EXPECTED_TCP_PORTS if p not in ports["tcp"]]
+    print("TCP listening: " + (", ".join(str(p) for p in EXPECTED_TCP_PORTS
+                                         if p in ports["tcp"]) or "none"))
+    if missing:
         print("TCP expected but NOT listening: "
-              + ", ".join(str(p) for p in info["tcp_missing"]))
+              + ", ".join(str(p) for p in missing))
     print("UDP listening (ours): "
-          + (", ".join(str(p) for p in info["udp_listening"]) or "none"))
-    print(f"Hysteria2: unit {info['hysteria_unit']}, UDP 443 "
-          f"{'listening' if info['udp443_listening'] else 'not listening'}; "
-          f"UDP 53 multiplexer {info['udp53_unit']}; "
-          f"DNSTT {info['dnstt_unit']}"
-          + (f" for {info['dnstt_domain']}" if info["dnstt_domain"] else ""))
-    redirect = info["hopping_redirect"]
+          + (", ".join(str(p) for p in (443, 1194, 8388, 10053)
+                       if p in ports["udp"]) or "none"))
+    # 53 and the hopping range cannot be read off a socket list: resolved
+    # owns a 53 of its own, and a redirect is not a listener.
+    print(f"Hysteria2: unit {_unit_state(HYSTERIA_UNIT)}, UDP 443 "
+          f"{'listening' if 443 in ports['udp'] else 'not listening'}; "
+          f"UDP 53 multiplexer {_unit_state(UDP53_UNIT)}; "
+          f"DNSTT {_unit_state(DNSTT_UNIT)}"
+          + (f" for {state['dnstt']['domain']}"
+             if state.get("dnstt", {}).get("enabled") else ""))
+    redirect = _hopping_redirect()
     print("port hopping 20000-30000 -> 443: "
           + ("redirect present" if redirect
              else "not checked" if redirect is None
              else "redirect MISSING"))
-    if info["vnstat"]:
-        print("\nvnstat:\n" + info["vnstat"])
+    print(f"web panel: {_web_panel_url(state)} "
+          + (f"unit {_unit_state(WEB_PANEL_UNIT)}, TCP {WEB_PANEL_PORT} "
+             + ("listening" if WEB_PANEL_PORT in ports["tcp"]
+                else "not listening")
+             if _web_panel_configured()
+             else "awaiting first-visit setup (menu 14 shows the code)"))
+    if shutil.which("vnstat") and not TEST_MODE:
+        try:
+            result = subprocess.run(["vnstat", "--short"], capture_output=True,
+                                    text=True, timeout=15)
+            if result.stdout.strip():
+                print("\nvnstat:\n" + result.stdout.strip())
+        except (OSError, subprocess.TimeoutExpired):
+            pass
 
 
 # --------------------------------------------------------------------------
@@ -6093,6 +6168,11 @@ def refresh_tls(domain):
         print(f"{TLS_REFRESH} did not produce a usable bundle; "
               f"bundling the certbot files directly")
     _bundle_tls(domain)
+    # The installer's script restarts an active panel itself; this
+    # fallback owes the same, or the panel serves the old certificate
+    # until somebody restarts it by hand. Active only, never a switch-on.
+    if _unit_active(WEB_PANEL_UNIT):
+        system_run(["systemctl", "restart", WEB_PANEL_UNIT], check=False)
 
 
 def _reload_proxies():
@@ -6975,7 +7055,12 @@ OUR_UNITS = ["ssh-ws", "ovpn-ws", PAYLOAD_UNIT, "vps-autoscript-nat",
              # that is going away. Their binaries and configs live under
              # /usr/local/lib/vps-autoscript and ETC_DIR, both removed
              # below.
-             UDP53_UNIT, DNSTT_UNIT, HYSTERIA_UNIT, OPENVPN_DNS_UNIT]
+             UDP53_UNIT, DNSTT_UNIT, HYSTERIA_UNIT, OPENVPN_DNS_UNIT,
+             # Stopped and disabled here by name; its unit file then goes
+             # with every other vps-autoscript* unit below, its code with
+             # /usr/local/lib/vps-autoscript and its credentials with
+             # ETC_DIR.
+             WEB_PANEL_UNIT]
 
 
 def _remove(path):
@@ -7104,7 +7189,7 @@ def uninstall(state, yes=False):
         else:
             print("sshd -t failed without our drop-in, so SSH was NOT "
                   "reloaded; fix /etc/ssh/sshd_config before you log out")
-    print(f"{DISPLAY_NAME} removed. Packages (nginx, HAProxy, Xray, "
+    print("unified-vps-panel removed. Packages (nginx, HAProxy, Xray, "
           "OpenVPN, Dropbear and the rest), the TLS certificate under "
           "/etc/letsencrypt and any backups were left in place on purpose")
 
@@ -7193,6 +7278,7 @@ PORT_TABLE = [
     ("udp", "20000-30000", "Hysteria2 port hopping (iptables redirect)"),
     ("udp", "127.0.0.1:10053", "DNSTT server, upstream OpenSSH 2223 (loopback)"),
     ("tcp", "127.0.0.1:10014", "Hysteria stats API (loopback only)"),
+    ("tcp", str(WEB_PANEL_PORT), "Web panel (HTTPS, owner password)"),
 ]
 
 
@@ -7223,12 +7309,12 @@ def _hopping_redirect():
                and "443" in line for line in result.stdout.splitlines())
 
 
-def ports_status():
-    """PORT_TABLE with a live mark per row, structured for panels:
-    [{'protocol', 'ports', 'what', 'mark'}]. ports_report() prints
-    exactly this, so the terminal table and a panel cannot disagree.
-    Marks: up, partly up, not listening, off, redirect present,
-    redirect MISSING, not checked."""
+def ports_data():
+    """The port table as data: proto, ports, what, the exact
+    mark the terminal prints, and up / attention / off /
+    unknown. DNSTT off and a web panel off or awaiting
+    setup are off, never failures; a core port off or
+    missing is attention."""
     listening = listening_ports()
     rows = []
     for proto, ports, what in PORT_TABLE:
@@ -7254,45 +7340,80 @@ def ports_status():
                     else "redirect MISSING")
         elif what.startswith("DNSTT server"):
             mark = "up" if _unit_active(DNSTT_UNIT) else "off"
-        rows.append({"protocol": proto, "ports": ports, "what": what,
-                     "mark": mark})
+        elif what.startswith("Web panel"):
+            # Awaiting setup still listens; disabled is not a failure.
+            mark = ("up" if _unit_active(WEB_PANEL_UNIT)
+                    and WEB_PANEL_PORT in listening["tcp"] else "off"
+                    if _web_panel_configured()
+                    else "awaiting first-visit setup: menu 14")
+        if mark in ("up", "redirect present"):
+            status = "up"
+        elif what.startswith(("DNSTT server", "Web panel")):
+            status = "off"
+        elif mark == "not checked":
+            status = "unknown"
+        else:
+            status = "attention"
+        rows.append({"proto": proto, "ports": ports, "what": what,
+                     "mark": mark, "status": status})
     return rows
 
 
 def ports_report():
-    for row in ports_status():
-        print(f"{row['protocol']:<7} {row['ports']:<28} {row['what']}  "
+    for row in ports_data():
+        print(f"{row['proto']:<7} {row['ports']:<28} {row['what']}  "
               f"[{row['mark']}]")
 
-
-# --- The Ports setting: incoming TCP + UDP, persistent -----------------
-# Two modes, saved in ports.json so an installer rerun or update keeps
-# the operator's choice. "open" (the fresh-install default, and what a
-# missing file means, so the first v1.0.3 update opens an old install)
-# is UFW default allow incoming with this script's old per-port allows
-# deleted. "closed" is the exact script ports below allowed first, then
-# default deny incoming. Specific ports are managed exceptions in either
-# mode: a prepended allow or deny pair, TCP and UDP always together, so
-# they beat the default and ordinary operator user rules. Outgoing is
-# always default allow, forwarding always ACCEPT, IPv4 and IPv6 alike.
+# --- Ports menu: one persistent incoming-firewall setting ----------------
+# System & Tools option 3 on every surface, and the installer's firewall
+# stage, all come here; install.sh has no second copy of this logic.
 #
-# Honest limits. The firewall is never reset and unrelated operator
-# rules are never erased, so an operator's explicit rule for a port this
-# menu does not manage can still override the default in either mode,
-# and before.rules or custom iptables can override anything here. A
-# rule the operator added that is identical to a managed one is
-# indistinguishable from it in UFW, so a reset can delete that copy too,
-# and UFW skips prepending a same-action rule that already exists lower
-# down (a contrary managed rule is deleted first; see _ufw_add_rule).
-# fail2ban bans and the SOCKS limit are jumps inserted at the top of
-# INPUT, before UFW's user chains, so no rule here should weaken them;
-# that ordering still needs live proof on a real box.
+# The setting controls INCOMING ports only, TCP and UDP together.
+# Outgoing is always default allow (tunnels, DNS, certificates and
+# updates need it), forwarding stays ACCEPT for the NATed OpenVPN
+# clients, and UFW covers IPv4 and IPv6 alike.
+#
+#   open    default allow incoming. No script per-port allows: a
+#           default policy applies only after every rule, so a fail2ban
+#           ban or the SOCKS limit DROP still wins.
+#   closed  this script's exact public ports allowed, then default
+#           deny incoming.
+#   specific  managed exceptions that work in either mode, one port,
+#           TCP+UDP together: an opened port stays reachable when the
+#           rest are closed, a closed port stays shut when the rest
+#           are open. Open-all and close-all clear the exceptions.
+#
+# Managed rules are prepended, so they beat the default policy and
+# ordinary operator user rules. Honest limits: UFW has no owner tag, so
+# an operator rule identical to a managed one is indistinguishable and
+# is deleted with it (and an identical rule already present keeps its
+# place when UFW skips the duplicate); an operator's exact opposite
+# rule for a managed specific port -- or, in closed mode, a script
+# port -- is deleted so the saved setting can take effect (see
+# _apply_ports); an operator's own explicit rule for a port this menu
+# does not manage can still override the default; and before.rules or
+# custom iptables can override anything here. UFW is never reset and
+# unrelated operator rules are never erased.
+PORTS_STATE_PATH = os.environ.get("VPS_AUTOSCRIPT_PORTS_STATE",
+                                  f"{ETC_DIR}/ports.json")
+UFW_DEFAULTS_PATH = os.environ.get("VPS_AUTOSCRIPT_UFW_DEFAULTS",
+                                   "/etc/default/ufw")
+# Exactly install.sh's PUBLIC_TCP / PUBLIC_UDP, web panel included.
+# Loopback backends are absent on purpose: they are loopback-bound,
+# never firewall-hidden, in either mode.
+PUBLIC_TCP_PORTS = (22, 80, 109, 143, 443, 445, 777, 1080, 1081, 1194, 2053,
+                    WEB_PANEL_PORT, 2087, 2096, 2222, 2223, 3128, 8080, 8388,
+                    8443, 8880)
+PUBLIC_UDP_PORTS = (53, 443, 1194, 8388)
+HOPPING_PORTS = (20000, 30000)
+# (number, stable action, exact label) -- terminal, Telegram and web
+# all render this list, so names and order cannot drift.
 PORTS_OPTIONS = (
-    "View current ports",
-    "Open all ports not used by the script",
-    "Close all ports not used by the script",
-    "Open a specific port",
-    "Close a specific port",
+    (1, "view", "View current ports"),
+    (2, "open-all", "Open all ports not used by the script"),
+    (3, "close-all", "Close all ports not used by the script"),
+    (4, "open", "Open a specific port"),
+    (5, "close", "Close a specific port"),
 )
 PORTS_NOTE = ("Incoming TCP + UDP together. Outgoing always stays open, "
               "or tunnels and updates would break.")
@@ -7300,50 +7421,42 @@ PORTS_CLOSE_WARNING = ("Other apps will become unreachable. "
                        "Script ports stay open.")
 PORTS_MODE_LABELS = {"open": "All ports open",
                      "closed": "Script ports only"}
-# The same lists install.sh carries as PUBLIC_TCP / PUBLIC_UDP (a test
-# holds them together); no web panel in this edition. The hopping range
-# is a NAT redirect to UDP 443, allowed as well so the closed mode
-# names every route this script serves.
-SCRIPT_PUBLIC_TCP = tuple(EXPECTED_TCP_PORTS)
-SCRIPT_PUBLIC_UDP = (53, 443, 1194, 8388)
-SCRIPT_HOPPING = (20000, 30000)
 
 
 def validate_specific_port(value):
-    """One manageable port as an int, or a clear refusal.
-
-    A single integer 1-65535 only: no ranges, lists, floats or bools.
-    Script ports (the union of the TCP and UDP lists, because TCP and
-    UDP stay together) and the Hysteria2 hopping range are refused.
-    """
-    if isinstance(value, bool):
+    """One manageable port, or a clear refusal. A single integer only:
+    no ranges, no lists, no protocol suffix -- TCP and UDP move
+    together, and script and hopping ports are not the menu's to give
+    away."""
+    if isinstance(value, bool) or value is None:
         die("port must be a single number from 1 to 65535")
     if isinstance(value, int):
         port = value
-    elif isinstance(value, str) \
-            and re.fullmatch(r"[0-9]{1,10}", value.strip()):
+    elif isinstance(value, str) and re.fullmatch(r"[0-9]+", value.strip()):
         port = int(value.strip())
     else:
-        die("port must be a single number from 1 to 65535 "
-            "(no ranges or lists)")
+        die("port must be a single number from 1 to 65535")
     if not 1 <= port <= 65535:
         die("port must be a single number from 1 to 65535")
-    if port in SCRIPT_PUBLIC_TCP or port in SCRIPT_PUBLIC_UDP:
-        die(f"port {port} is used by this script, so it cannot be "
-            f"opened or closed here; script ports stay open")
-    if SCRIPT_HOPPING[0] <= port <= SCRIPT_HOPPING[1]:
+    if port in PUBLIC_TCP_PORTS or port in PUBLIC_UDP_PORTS:
+        die(f"port {port} is used by the script, so it cannot be "
+            f"changed here; script ports stay open in either mode")
+    if HOPPING_PORTS[0] <= port <= HOPPING_PORTS[1]:
         die(f"port {port} is in UDP 20000-30000, which is redirected "
-            f"to Hysteria2, so it cannot be opened or closed here "
-            f"(TCP + UDP stay together)")
+            f"to Hysteria2, so it cannot be changed here")
+    if 40000 <= port <= 40999:
+        die("ports 40000-40999 are the SOCKS5 UDP relay range and "
+            "cannot be changed here")
     return port
 
 
-def ports_settings():
-    """The saved setting: {"mode", "specific": {"3000": "open"}}.
+def _ports_state():
+    """The saved setting, exactly {"mode": ..., "specific": {...}}.
 
-    Missing means all ports open, the fresh and first-update default.
-    Anything invalid is a clear error, never a silent reset: a box the
-    operator closed must not reopen because a file was mistyped.
+    Missing means open: a fresh install, and the first v1.0.3 update
+    of an older one, both start with all ports open. A file that is
+    there but wrong is a clear error, never a silent reset -- quietly
+    reopening a box its owner closed would be the worst failure here.
     """
     try:
         with open(PORTS_STATE_PATH, encoding="utf-8") as fh:
@@ -7351,86 +7464,75 @@ def ports_settings():
     except FileNotFoundError:
         return {"mode": "open", "specific": {}}
     except OSError as exc:
-        die(f"{PORTS_STATE_PATH} cannot be read: {exc}")
+        die(f"could not read the ports setting in {PORTS_STATE_PATH}: "
+            f"{exc}; it was not reset")
+
+    def invalid(reason):
+        die(f"invalid ports setting in {PORTS_STATE_PATH}: {reason}; "
+            f"fix or remove that file yourself, it was not reset")
+
     try:
         data = json.loads(text)
-    except json.JSONDecodeError as exc:
-        die(f"{PORTS_STATE_PATH} is invalid ({exc}); fix or delete it "
-            f"yourself -- it was not reset")
-    problem = None
+    except ValueError:
+        invalid("it is not JSON")
     if not isinstance(data, dict) or set(data) != {"mode", "specific"}:
-        problem = 'it must hold exactly "mode" and "specific"'
-    elif data["mode"] not in PORTS_MODE_LABELS:
-        problem = '"mode" must be "open" or "closed"'
-    elif not isinstance(data["specific"], dict):
-        problem = '"specific" must be an object'
-    else:
-        specific = {}
-        for key, value in data["specific"].items():
-            try:
-                port = validate_specific_port(key)
-            except ManageError as exc:
-                problem = str(exc)
-                break
-            if key != str(port) or value not in ("open", "closed"):
-                problem = (f'"specific" entry {key!r}: {value!r} is not '
-                           f'a port set to "open" or "closed"')
-                break
-            specific[key] = value
-        if problem is None:
-            return {"mode": data["mode"],
-                    "specific": {key: specific[key]
-                                 for key in sorted(specific, key=int)}}
-    die(f"{PORTS_STATE_PATH} is invalid: {problem}; fix or delete it "
-        f"yourself -- it was not reset")
+        invalid('expected {"mode": ..., "specific": {...}}')
+    if data["mode"] not in PORTS_MODE_LABELS:
+        invalid('mode must be "open" or "closed"')
+    if not isinstance(data["specific"], dict):
+        invalid("specific must be an object")
+    specific = {}
+    for key, value in data["specific"].items():
+        if value not in ("open", "closed"):
+            invalid(f'specific port {key!r} must be "open" or "closed"')
+        try:
+            port = validate_specific_port(key)
+        except ManageError as exc:
+            invalid(str(exc))
+        if str(port) != key:
+            invalid(f"specific port {key!r} is not a plain port number")
+        specific[key] = value
+    return {"mode": data["mode"], "specific": specific}
 
 
-def ports_setting_status(settings=None):
-    """The setting structured for every screen, so none can disagree."""
-    settings = ports_settings() if settings is None else settings
-    specific = settings["specific"]
-    return {
-        "mode": settings["mode"],
-        "mode_label": PORTS_MODE_LABELS[settings["mode"]],
-        "specific_opened": [int(p) for p in sorted(specific, key=int)
-                            if specific[p] == "open"],
-        "specific_closed": [int(p) for p in sorted(specific, key=int)
-                            if specific[p] == "closed"],
-        "outgoing": "open",
-        "note": PORTS_NOTE,
-    }
+def ports_settings(state=None):
+    """The setting plus what every screen shows, one shape for all."""
+    saved = _ports_state() if state is None else state
+    opened = sorted(int(p) for p, v in saved["specific"].items()
+                    if v == "open")
+    closed = sorted(int(p) for p, v in saved["specific"].items()
+                    if v == "closed")
+    return {"mode": saved["mode"],
+            "specific": dict(saved["specific"]),
+            "mode_label": PORTS_MODE_LABELS[saved["mode"]],
+            "specific_opened": opened, "specific_closed": closed,
+            "outgoing": "open", "note": PORTS_NOTE}
 
 
-def ports_setting_lines(settings=None):
-    """Plain, scriptable status lines for the CLI."""
-    status = ports_setting_status(settings)
-    return [
-        f"mode: {status['mode']}",
-        f"mode label: {status['mode_label']}",
-        "specific opened: "
-        + (", ".join(map(str, status["specific_opened"])) or "none"),
-        "specific closed: "
-        + (", ".join(map(str, status["specific_closed"])) or "none"),
-        "outgoing: open",
-        PORTS_NOTE,
-    ]
+def ports_status_rows(settings=None):
+    """[(label, value)] in screen order, shared by every surface."""
+    d = settings or ports_settings()
+    return [("Mode", d["mode_label"]),
+            ("Specific opened",
+             ", ".join(str(p) for p in d["specific_opened"]) or "none"),
+            ("Specific closed",
+             ", ".join(str(p) for p in d["specific_closed"]) or "none"),
+            ("Outgoing", "open")]
 
 
-def _write_ports_settings(settings):
-    specific = settings["specific"]
-    canonical = {"mode": settings["mode"],
-                 "specific": {key: specific[key]
-                              for key in sorted(specific, key=int)}}
-    atomic_write(PORTS_STATE_PATH, json.dumps(canonical, indent=2) + "\n",
+def _write_ports_state(saved):
+    ordered = {"mode": saved["mode"],
+               "specific": {key: saved["specific"][key]
+                            for key in sorted(saved["specific"], key=int)}}
+    atomic_write(PORTS_STATE_PATH, json.dumps(ordered, indent=2) + "\n",
                  0o600)
-    return canonical
 
 
 @contextlib.contextmanager
 def _ports_lock():
-    """One ports change at a time. Its own lock, deliberately not the
-    system-job one: an update job reruns the installer, which applies
-    the saved setting while that job is still running."""
+    """One firewall change at a time, across terminal, panels, CLI and
+    the installer. Deliberately not the system mutation lock: an update
+    job's installer applies this setting while that job is running."""
     directory = os.path.dirname(PORTS_STATE_PATH) or "."
     os.makedirs(directory, exist_ok=True)
     fh = open(os.path.join(directory, ".ports.lock"), "a+",
@@ -7445,317 +7547,312 @@ def _ports_lock():
 
 
 def _ufw(*args, check=True):
-    """One UFW command, mockable in tests. Nothing else here runs it."""
+    """One ufw command, mockable in the tests. C locale, so the status
+    words parsed here are the words UFW actually printed."""
     if TEST_MODE:
-        return subprocess.CompletedProcess(["ufw", *args], 0, "", "")
+        return subprocess.CompletedProcess(["ufw"] + list(args), 0, "", "")
     try:
         result = subprocess.run(
-            ["ufw", *args], capture_output=True, text=True, timeout=120,
-            env={**os.environ, "LC_ALL": "C"})
-    except FileNotFoundError:
-        die("ufw is not installed, so the ports setting cannot be "
-            "applied")
-    except subprocess.TimeoutExpired:
-        die(f"ufw {' '.join(args)} did not finish in 120 seconds")
-    if check and result.returncode != 0:
+            ["ufw"] + list(args), capture_output=True, text=True,
+            timeout=60, env=dict(os.environ, LC_ALL="C"))
+    except OSError as exc:
+        die(f"could not run ufw: {exc}")
+    if check and result.returncode:
         detail = (result.stderr or result.stdout or "").strip()
         die(f"ufw {' '.join(args)} failed"
             + (f": {detail}" if detail else ""))
     return result
 
 
-def _ufw_active():
-    result = _ufw("status", check=False)
-    return bool(re.search(r"(?m)^Status: active$", result.stdout or ""))
-
-
-def _set_ufw_defaults_file():
-    """IPV6=yes and forwarding ACCEPT in /etc/default/ufw, before any
-    rule command, so rules are written for both families. Returns
-    whether the file changed (a live firewall then needs a reload for
-    the forward policy and the IPv6 side to really take)."""
+def _ensure_ufw_defaults():
+    """IPV6=yes and forward ACCEPT in /etc/default/ufw; True if the
+    file changed, because a running UFW needs a reload to mean it."""
     try:
         with open(UFW_DEFAULTS_PATH, encoding="utf-8") as fh:
             text = fh.read()
-        mode = os.stat(UFW_DEFAULTS_PATH).st_mode & 0o777
-    except OSError as exc:
-        die(f"{UFW_DEFAULTS_PATH} cannot be read: {exc}")
+    except OSError:
+        die(f"{UFW_DEFAULTS_PATH} is missing; is ufw installed?")
     updated = text
-    for key, line in (("IPV6", "IPV6=yes"),
-                      ("DEFAULT_FORWARD_POLICY",
-                       'DEFAULT_FORWARD_POLICY="ACCEPT"')):
+    for line in ('IPV6=yes', 'DEFAULT_FORWARD_POLICY="ACCEPT"'):
+        key = line.split("=", 1)[0]
         if re.search(rf"(?m)^{key}=.*$", updated):
             updated = re.sub(rf"(?m)^{key}=.*$", line, updated)
         else:
             updated = updated.rstrip("\n") + "\n" + line + "\n"
     if updated == text:
         return False
-    atomic_write(UFW_DEFAULTS_PATH, updated, mode)
+    atomic_write(UFW_DEFAULTS_PATH, updated, 0o644)
     return True
 
 
-def _ufw_add_rule(action, spec):
-    # Prepended, incoming only: a managed rule beats the default and
-    # ordinary operator user rules. The contrary rule goes first,
-    # always: live UFW (Ubuntu 22.04, 2026-12-16) treats allow and
-    # deny for the same port/proto as the SAME existing rule, so
-    # prepending a deny over an existing allow prints "Skipping
-    # inserting existing rule" and keeps only the allow. Adding the
-    # new rule before deleting the opposite therefore made flipping
-    # a specific port silently do nothing (the skipped deny was
-    # followed by deleting the stale allow, leaving no rule at all).
-    # Deleting the opposite action here covers every caller alike:
-    # a specific flip, an installer apply (old == new) where an
-    # operator left the opposite rule, and a script allow in closed
-    # mode where an operator deny would otherwise make UFW skip it.
-    # Contrary-first opens nothing unintended: a port being closed
-    # was open anyway (its contrary allow, or the default allow), or
-    # the default deny covers the gap until the deny lands; a port
-    # being opened only reaches its intended state. Deleting an
-    # absent rule is a tolerated no-op (_ufw_delete_rule), and a
-    # same-action rule already present is still skipped by UFW
-    # itself, wherever it sits.
-    _ufw_delete_rule("deny" if action == "allow" else "allow", spec)
-    _ufw("prepend", action, "in", spec)
-
-
-def _ufw_delete_rule(action, spec):
-    result = _ufw("--force", "delete", action, "in", spec, check=False)
-    output = ((result.stdout or "") + (result.stderr or "")).lower()
-    if result.returncode != 0 and "non-existent" not in output \
-            and "could not delete" not in output:
-        die(f"ufw --force delete {action} in {spec} failed"
-            + (f": {output.strip()}" if output.strip() else ""))
-
-
 def _script_port_specs():
-    return ([f"{port}/tcp" for port in SCRIPT_PUBLIC_TCP]
-            + [f"{port}/udp" for port in SCRIPT_PUBLIC_UDP]
+    return ([f"{port}/tcp" for port in PUBLIC_TCP_PORTS]
+            + [f"{port}/udp" for port in PUBLIC_UDP_PORTS]
             + ["20000:30000/udp", "40000:40999/udp"])  # SOCKS5 UDP relay
 
 
-def _specific_specs(specific):
-    """[(allow|deny, "3000/tcp"), (allow|deny, "3000/udp"), ...]"""
-    return [("allow" if specific[key] == "open" else "deny",
-             f"{key}/{proto}")
-            for key in sorted(specific, key=int)
-            for proto in ("tcp", "udp")]
+def _specific_ufw(port, value, delete=False):
+    """One managed exception, TCP+UDP together, always as a pair."""
+    verb = "allow" if value == "open" else "deny"
+    for proto in ("tcp", "udp"):
+        if delete:
+            _ufw("--force", "delete", verb, "in", f"{port}/{proto}",
+                 check=False)
+        else:
+            _ufw("prepend", verb, "in", f"{port}/{proto}")
+
+
+def _apply_specific_ports(desired):
+    """Every contrary specific rule deleted, then every desired one
+    added. Live UFW on Ubuntu 22.04 (2026-12-16) treats allow and
+    deny for the same port/protocol as the SAME existing rule:
+    prepending the opposite action prints "Skipping inserting
+    existing rule" and keeps the old action, so adding first and
+    deleting the stale opposite afterwards left no rule at all and a
+    "closed" port stayed reachable in open mode (and the reverse
+    would stay blocked in closed mode). Deleting is action-specific
+    and a missing contrary rule is a no-op (check=False), so this is
+    also right on an installer apply where old == new but an operator
+    or drift left the opposite rule. Contrary-first is safe: the
+    contrary rule already produced the opposite state, so removing it
+    only leaves the port to the current default until the desired
+    rule lands -- no port is exposed or blocked beyond its starting
+    or its desired state."""
+    for port, value in desired:
+        _specific_ufw(port, "closed" if value == "open" else "open",
+                      delete=True)
+    for port, value in desired:
+        _specific_ufw(port, value)
 
 
 def _reapply_nat():
-    path = f"{LIB_DIR}/nat.sh"
-    if os.path.isfile(path):
-        system_run([path] if os.access(path, os.X_OK) else ["bash", path])
+    """nat.sh again after a UFW change: the OpenVPN NAT and the
+    Hysteria2 hopping redirect are plain iptables, and a firewall
+    enable or reload must not be what quietly drops them. Absent on a
+    fresh install's first apply; the installer writes and runs it
+    later in the same run."""
+    path = os.path.join(LIB_DIR, "nat.sh")
+    if TEST_MODE or not os.access(path, os.X_OK):
+        return
+    result = subprocess.run([path], capture_output=True, text=True,
+                            timeout=60)
+    if result.returncode:
+        die("the ports setting was applied, but reapplying "
+            f"{path} failed: "
+            + (result.stderr or result.stdout or "").strip())
 
 
-def _ports_aftercare():
-    """After UFW is enabled or reloaded, which rebuilds its chains:
-    fail2ban re-inserts its bans, and the session watcher (whose SOCKS
-    limit cache would otherwise believe its INPUT jump is still there)
-    re-inserts that jump on its next tick. Only units that are running
-    are restarted, so a fresh install starts nothing early."""
+def _ports_service_aftercare():
+    """After UFW is enabled or reloaded, put the INPUT drops back in
+    front: fail2ban reinserts its ban chain on restart, and the
+    session watcher reinserts the SOCKS limit chain (its in-memory
+    cache would otherwise call an unchanged set already synced). Only
+    units that are actually running are touched. Which chain really
+    wins on a live box still needs live proof."""
     for unit in ("fail2ban", "vps-autoscript-session-watch"):
         if _unit_active(unit):
-            system_run(["systemctl", "restart", unit])
+            result = subprocess.run(["systemctl", "restart", unit],
+                                    capture_output=True, text=True,
+                                    timeout=120)
+            if result.returncode:
+                die("the ports setting was applied, but restarting "
+                    f"{unit} afterwards failed: "
+                    + (result.stderr or result.stdout or "").strip())
 
 
 def _apply_ports(old, new):
-    """Move UFW from the old saved setting to the new one, in an order
-    that never cuts this script off and never opens anything beyond
-    the intended setting. Every add deletes the contrary rule for
-    that port/proto first (see _ufw_add_rule for the live UFW
-    skip-existing behaviour and why that order is safe), so a flipped
-    specific port, an operator's opposite rule on an installer apply,
-    and an operator deny on a script port in closed mode all really
-    change. Closed:
-    script allows and specific exceptions first, then default deny.
-    Open: specific exceptions first (a closed specific port stays
-    closed), then default allow, then the script allows go. Only
-    specifics removed from the setting are deleted last either way,
-    after the new default; a flipped port's old rule was already
-    deleted before its new one was added, and is not touched again.
-    Unrelated operator rules are never touched, and UFW is never
-    reset.
-    """
-    was_active = _ufw_active()
-    if _set_ufw_defaults_file() and was_active:
-        # IPv6 or the forward policy changed under a live firewall:
-        # reload the stored policy first, so the IPv6 chains exist
-        # before any rule command needs them. The stored policy is
-        # the one already in force, so this opens nothing new.
-        _ufw("reload")
-        _ports_aftercare()
-    removed = {key: value for key, value in old["specific"].items()
-               if key not in new["specific"]}
+    """Make UFW mean `new`, deleting only exact contrary rules for
+    ports `new` manages and the specific rules `old` added that `new`
+    no longer has; unrelated operator rules are untouched and UFW is
+    never reset. Order is the safety: closing allows the script ports
+    before the default denies anything, and opening flips the default
+    before any script allow is deleted, so no transition cuts off the
+    session running it or briefly opens a closed box. Within that,
+    a contrary rule always goes before the desired one is added,
+    because live UFW skips prepending the opposite action for a
+    port/protocol it already has a rule for (see
+    _apply_specific_ports). Rules and defaults are configured first
+    and UFW is enabled last, so an inactive firewall comes up already
+    meaning the saved setting."""
+    defaults_changed = _ensure_ufw_defaults()
+    was_active = "Status: active" in _ufw("status").stdout
+    desired = sorted(new["specific"].items(), key=lambda item: int(item[0]))
+    # A flipped specific is not stale here: its contrary rule is
+    # deleted before the desired one is added, in either mode. Only
+    # specifics the new setting no longer has are deleted afterwards,
+    # once the new default is live.
+    stale = [(port, value) for port, value in old["specific"].items()
+             if port not in new["specific"]]
     if new["mode"] == "closed":
-        _ufw("default", "allow", "outgoing")
+        # An operator deny for a script port would make UFW skip the
+        # allow below as an existing rule, so "script ports stay
+        # open" needs those exact denies gone first. Safe for the
+        # same reason as specifics: a denied script port was already
+        # blocked, and deleting the deny only leaves it to the current
+        # default -- still blocked, or reachable as intended -- until
+        # its allow lands, all before the default denies anything.
         for spec in _script_port_specs():
-            _ufw_add_rule("allow", spec)
-        for action, spec in _specific_specs(new["specific"]):
-            _ufw_add_rule(action, spec)
+            _ufw("--force", "delete", "deny", "in", spec, check=False)
+        for spec in _script_port_specs():
+            _ufw("prepend", "allow", "in", spec)
+        _apply_specific_ports(desired)
         _ufw("default", "deny", "incoming")
+        _ufw("default", "allow", "outgoing")
     else:
-        for action, spec in _specific_specs(new["specific"]):
-            _ufw_add_rule(action, spec)
         _ufw("default", "allow", "incoming")
         _ufw("default", "allow", "outgoing")
+        _apply_specific_ports(desired)
         for spec in _script_port_specs():
-            _ufw_delete_rule("allow", spec)
-    for action, spec in _specific_specs(removed):
-        _ufw_delete_rule(action, spec)
+            _ufw("--force", "delete", "allow", "in", spec, check=False)
+    for port, value in stale:
+        _specific_ufw(port, value, delete=True)
+    bounced = False
     if not was_active:
-        # Every rule and default above is already stored, so enabling
-        # can never land on a half-written policy.
         _ufw("--force", "enable")
-        _ports_aftercare()
+        bounced = True
+    elif defaults_changed:
+        _ufw("reload")
+        bounced = True
     _reapply_nat()
+    if bounced:
+        _ports_service_aftercare()
 
 
-def _check_ports_appliable():
-    if not TEST_MODE and not shutil.which("ufw"):
-        die("ufw is not installed, so the ports setting cannot be "
-            "applied")
-    if not os.path.isfile(UFW_DEFAULTS_PATH):
-        die(f"{UFW_DEFAULTS_PATH} is missing, so the ports setting "
-            f"cannot be applied")
+def _saved_ports_applied(old, new):
+    """Save first, then apply: if UFW fails halfway, the saved setting
+    is still the one `menu ports apply` converges on."""
+    _write_ports_state(new)
+    try:
+        _apply_ports(old, new)
+    except ManageError as exc:
+        die(f"{exc}; the setting is saved in {PORTS_STATE_PATH}, so "
+            f"run 'menu ports apply' once UFW is fixed")
 
 
 def change_ports(action, port=None):
-    """open-all / close-all / open N / close N. Returns the new setting.
-
-    The setting is saved before UFW is touched, so a failure part way
-    leaves the chosen setting on disk for `ports apply` to finish,
-    never a firewall that disagrees with a silently kept old file.
-    """
-    if action in ("open", "close"):
-        port = validate_specific_port(port)
-    elif action not in ("open-all", "close-all"):
+    """Open-all, close-all, or one specific port. Returns the new
+    settings plus the sentence every surface shows. Confirmation for
+    close-all is the caller's, in its own medium."""
+    if action not in ("open-all", "close-all", "open", "close"):
         die("ports action must be open-all, close-all, open or close")
+    number = None
+    if action in ("open", "close"):
+        number = validate_specific_port(port)
+    elif port is not None:
+        die(f"ports {action} takes no port number")
     with _ports_lock():
-        old = ports_settings()
+        old = _ports_state()
         if action == "open-all":
             new = {"mode": "open", "specific": {}}
+            message = ("All ports open. Specific port settings "
+                       "cleared.")
         elif action == "close-all":
             new = {"mode": "closed", "specific": {}}
+            message = ("Script ports only. Specific port settings "
+                       "cleared.")
         else:
             new = {"mode": old["mode"], "specific": dict(old["specific"])}
-            new["specific"][str(port)] = ("open" if action == "open"
-                                          else "closed")
-        _check_ports_appliable()
-        new = _write_ports_settings(new)
-        _apply_ports(old, new)
-        return new
+            new["specific"][str(number)] = ("open" if action == "open"
+                                            else "closed")
+            message = (f"Port {number} "
+                       f"{'open' if action == 'open' else 'closed'} "
+                       f"(incoming TCP + UDP).")
+        _saved_ports_applied(old, new)
+    return dict(ports_settings(new), message=message)
 
 
 def apply_ports_settings():
-    """Apply the saved setting exactly as saved (the installer's path).
-
-    No file means a fresh install or the first v1.0.3 update: all ports
-    open, written down and applied. An existing choice is reapplied
-    without ever passing through the other mode.
-    """
+    """The installer's firewall stage and `menu ports apply`: missing
+    setting means all open, a saved one is preserved exactly, mode
+    and exceptions, and a closed box is never briefly opened."""
     with _ports_lock():
-        existed = os.path.exists(PORTS_STATE_PATH)
-        settings = ports_settings()
-        _check_ports_appliable()
-        if not existed:
-            settings = _write_ports_settings(settings)
-        _apply_ports(settings, settings)
-        return settings
+        saved = _ports_state()
+        _saved_ports_applied(saved, saved)
+    settings = ports_settings(saved)
+    return dict(settings,
+                message="UFW ports setting applied (TCP + UDP): "
+                        + settings["mode_label"] + ".")
 
 
 def ports_verify():
-    """The saved policy, checked against live UFW: active, incoming
-    allow or deny as saved, outgoing allow, IPv6 on, forwarding
-    ACCEPT. Policy only -- it does not parse UFW's rule list, and it
-    cannot see a provider firewall or custom iptables."""
+    """The saved policy, checked against UFW itself: active, incoming
+    as saved, outgoing allow, IPv6 on, forwarding ACCEPT. Dies with
+    every mismatch; the installer's verification runs this."""
     settings = ports_settings()
+    status = _ufw("status", "verbose").stdout
+    try:
+        with open(UFW_DEFAULTS_PATH, encoding="utf-8") as fh:
+            defaults = fh.read()
+    except OSError:
+        defaults = ""
     incoming = "allow" if settings["mode"] == "open" else "deny"
-    result = _ufw("status", "verbose", check=False)
-    status = result.stdout or ""
     problems = []
-    if result.returncode != 0:
-        problems.append("ufw status verbose failed")
     if not re.search(r"(?m)^Status: active$", status):
         problems.append("UFW is not active")
     if not re.search(rf"(?m)^Default: {incoming} \(incoming\), "
                      rf"allow \(outgoing\)", status):
         problems.append(f"the default is not {incoming} incoming, "
                         f"allow outgoing")
-    try:
-        with open(UFW_DEFAULTS_PATH, encoding="utf-8") as fh:
-            defaults = fh.read()
-    except OSError:
-        defaults = ""
-        problems.append(f"{UFW_DEFAULTS_PATH} cannot be read")
     if not re.search(r"(?m)^IPV6=yes$", defaults):
         problems.append("IPV6 is not yes")
     if not re.search(r'(?m)^DEFAULT_FORWARD_POLICY="ACCEPT"$', defaults):
-        problems.append("the forward policy is not ACCEPT")
+        problems.append("forwarding is not ACCEPT")
     if problems:
-        die("UFW ports setting is not applied: " + "; ".join(problems))
+        die("UFW ports setting is not applied: " + "; ".join(problems)
+            + "; run 'menu ports apply'")
     return settings
 
 
-def ports_cli(action=None, port=None, yes=False):
-    """menu ports [status|open-all|close-all --yes|open N|close N|
-    apply|verify]. Bare ports is the status plus the existing table."""
-    if action in ("open", "close"):
-        if port is None:
-            die(f"ports {action} needs a port number")
-    elif port is not None:
-        die(f"ports {action or 'status'} takes no port number")
+def ports_command(action=None, port=None, yes=False):
+    """`menu ports [status|open-all|close-all --yes|open N|close N|
+    apply|verify]`. No action keeps the old plain port table."""
     if action is None:
-        print("\n".join(ports_setting_lines()))
-        print()
+        if port is not None or yes:
+            die("usage: menu ports [status|open-all|close-all --yes|"
+                "open N|close N|apply|verify]")
         ports_report()
         return
     if action == "status":
-        print("\n".join(ports_setting_lines()))
-        return
-    if action == "verify":
-        settings = ports_verify()
-        print("UFW ports setting applied (TCP + UDP): "
-              + PORTS_MODE_LABELS[settings["mode"]])
+        if port is not None:
+            die("ports status takes no port number")
+        for label, value in ports_status_rows():
+            print(f"{label}: {value}")
+        print(PORTS_NOTE)
         return
     if action == "apply":
-        settings = apply_ports_settings()
-        print("\n".join(ports_setting_lines(settings)))
+        if port is not None:
+            die("ports apply takes no port number")
+        print(apply_ports_settings()["message"])
+        return
+    if action == "verify":
+        if port is not None:
+            die("ports verify takes no port number")
+        settings = ports_verify()
+        print("UFW ports setting applied (TCP + UDP): "
+              + settings["mode_label"] + ".")
         return
     if action == "close-all" and not yes:
-        die("ports close-all needs --yes: " + PORTS_CLOSE_WARNING)
-    settings = change_ports(action, port)
-    if action in ("open", "close"):
-        print(f"port {validate_specific_port(port)} "
-              f"{'opened' if action == 'open' else 'closed'} "
-              f"(incoming TCP + UDP)")
-    print("\n".join(ports_setting_lines(settings)))
+        die(PORTS_CLOSE_WARNING
+            + " Rerun as 'menu ports close-all --yes' to go ahead")
+    print(change_ports(action, port)["message"])
 
 
-def bandwidth_status():
-    """Bandwidth structured for panels; bandwidth() prints exactly this.
-
-    totals is _vnstat_totals() -- (today down, today up, month down,
-    month up) in bytes, or None; source is 'vnstat', 'empty' (vnstat
-    present, no data yet) or 'counters' (no vnstat: interface counters
-    since boot, in interfaces). detail is vnstat's own table text, for
-    a panel to show trimmed under the summary, never as the summary.
-    """
-    status = {"totals": _vnstat_totals(), "source": "counters",
-              "detail": "", "interfaces": []}
-    if shutil.which("vnstat") and not TEST_MODE:
-        sections = []
+def bandwidth_data():
+    """Bandwidth as data: vnstat totals first, interfaces, and the
+    vnstat tables only as a detail string a panel may truncate."""
+    totals = _vnstat_totals()
+    detail = []
+    vnstat = bool(shutil.which("vnstat")) and not TEST_MODE
+    if vnstat:
         for args in (["vnstat"], ["vnstat", "-m"]):
             try:
-                result = subprocess.run(args, capture_output=True, text=True,
-                                        timeout=15)
+                result = subprocess.run(args, capture_output=True,
+                                        text=True, timeout=15)
             except (OSError, subprocess.TimeoutExpired):
                 break
             if result.stdout.strip():
-                sections.append(result.stdout.strip())
-        status["source"] = "vnstat" if sections else "empty"
-        status["detail"] = "\n\n".join(sections)
-        return status
+                detail.append(result.stdout.strip())
+    interfaces = []
     try:
         with open("/proc/net/dev", encoding="utf-8") as fh:
             rows = fh.read().splitlines()[2:]
@@ -7765,27 +7862,66 @@ def bandwidth_status():
         name, _, rest = row.partition(":")
         fields = rest.split()
         if len(fields) >= 9 and name.strip() != "lo":
-            status["interfaces"].append({
-                "name": name.strip(), "received": int(fields[0]),
-                "sent": int(fields[8])})
-    return status
+            with contextlib.suppress(ValueError):
+                interfaces.append({"name": name.strip(),
+                                   "received": int(fields[0]),
+                                   "sent": int(fields[8])})
+    return {
+        "vnstat": vnstat,
+        "totals": ({"today_down": totals[0], "today_up": totals[1],
+                    "month_down": totals[2], "month_up": totals[3]}
+                   if totals else None),
+        "interfaces": interfaces, "detail": "\n\n".join(detail),
+    }
+
+
+def speed_limit_data(state):
+    """The stored whole-interface limit, interface and tc detail."""
+    iface = default_interface()
+    detail = []
+    if iface and shutil.which("tc") and not TEST_MODE:
+        for args in (["tc", "qdisc", "show", "dev", iface],
+                     ["tc", "class", "show", "dev", iface]):
+            with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                result = subprocess.run(args, capture_output=True,
+                                        text=True, timeout=10)
+                if result.stdout.strip():
+                    detail.append(result.stdout.strip())
+    return {"stored_mbps": state.get("speed_limit_mbps") or 0,
+            "interface": iface, "detail": "\n".join(detail)}
+
+
+def autokill_data():
+    """The enforce timer as data; unknown stays unknown."""
+    unit = "vps-autoscript-enforce.timer"
+    if not TEST_MODE and not unit_exists(unit):
+        return {"unit": None, "enabled": None, "active": None,
+                "error": f"no autokill/enforce timer unit found ({unit}); "
+                         f"the installer provides it"}
+    values = {}
+    for key, query in (("enabled", "is-enabled"), ("active", "is-active")):
+        values[key] = None
+        if not TEST_MODE:
+            with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                result = subprocess.run(["systemctl", query, unit],
+                                        capture_output=True, text=True,
+                                        timeout=10)
+                values[key] = result.stdout.strip() or "unknown"
+    return {"unit": unit, "error": "", **values}
 
 
 def bandwidth():
-    status = bandwidth_status()
-    if status["source"] == "vnstat":
-        print(status["detail"] + "\n")
-        return
-    if status["source"] == "empty":
-        print("vnstat has no data yet; it needs a little time on a "
+    data = bandwidth_data()
+    if data["vnstat"]:
+        print(data["detail"] + "\n" if data["detail"] else
+              "vnstat has no data yet; it needs a little time on a "
               "fresh server")
         return
     print("vnstat not available; interface counters since boot:")
-    for iface in status["interfaces"]:
+    for iface in data["interfaces"]:
         print(f"{iface['name']}: received "
-              f"{format_bytes(iface['received'])}, "
-              f"sent {format_bytes(iface['sent'])}")
-
+              f"{format_bytes(iface['received'])}, sent "
+              f"{format_bytes(iface['sent'])}")
 
 def clear_cache():
     """Package cache, old journal, and the page cache. Nothing else.
@@ -9136,29 +9272,18 @@ def ensure_speed_limit(state):
             print(f"could not reapply speed limit: {exc}", file=sys.stderr)
 
 
-def speed_limit_status(state):
-    """The stored tc cap structured: mbps (None = no limit), the
-    default interface, and tc's own qdisc/class text as detail.
-    limit_speed(status) prints exactly this."""
-    status = {"mbps": state.get("speed_limit_mbps") or None,
-              "interface": default_interface(), "tc": []}
-    if status["interface"] and shutil.which("tc") and not TEST_MODE:
-        for args in (["tc", "qdisc", "show", "dev", status["interface"]],
-                     ["tc", "class", "show", "dev", status["interface"]]):
-            result = subprocess.run(args, capture_output=True, text=True)
-            status["tc"].append(result.stdout.strip())
-    return status
-
-
 def limit_speed(state, action, mbps=None):
     if action == "apply":
         return apply_speed_limit(state)
     if action == "status":
-        status = speed_limit_status(state)
-        print(f"stored limit: {status['mbps'] or 'none'}"
-              + (" Mbit/s" if status["mbps"] else ""))
-        for text in status["tc"]:
-            print(text)
+        print(f"stored limit: {state.get('speed_limit_mbps') or 'none'}"
+              + (" Mbit/s" if state.get("speed_limit_mbps") else ""))
+        iface = default_interface()
+        if iface and shutil.which("tc") and not TEST_MODE:
+            for args in (["tc", "qdisc", "show", "dev", iface],
+                         ["tc", "class", "show", "dev", iface]):
+                result = subprocess.run(args, capture_output=True, text=True)
+                print(result.stdout.strip())
         return 0
     if action == "clear":
         state["speed_limit_mbps"] = 0
@@ -9237,47 +9362,26 @@ def auto_backup(state, keep=7, rclone_required=False):
     return path
 
 
-def _timer_unit(candidates, label):
-    unit = next((u for u in candidates if TEST_MODE or unit_exists(u)), None)
-    if unit is None:
-        die(f"no {label} timer unit found ({' or '.join(candidates)}); "
-            f"the installer provides it, this command only switches it")
-    return unit
-
-
-def _timer_status(candidates, label):
-    """One timer structured: unit, systemd's is-enabled / is-active
-    words (None in test mode, where nothing was asked), and the
-    list-timers text as detail. The plain status prints exactly this."""
-    status = {"unit": _timer_unit(candidates, label), "enabled": None,
-              "active": None, "timers": ""}
-    if not TEST_MODE:
-        for query, key in (("is-enabled", "enabled"),
-                           ("is-active", "active")):
-            result = subprocess.run(["systemctl", query, status["unit"]],
-                                    capture_output=True, text=True)
-            status[key] = result.stdout.strip() or "unknown"
-        result = subprocess.run(["systemctl", "list-timers", "--no-pager",
-                                 status["unit"]], capture_output=True,
-                                text=True)
-        status["timers"] = result.stdout.strip()
-    return status
-
-
 def _timer_control(candidates, action, label):
     if action not in ("enable", "disable", "status"):
         # Never guess: a typo here used to mean "disable".
         die(f"{label} takes enable, disable or status")
+    unit = next((u for u in candidates if TEST_MODE or unit_exists(u)), None)
+    if unit is None:
+        die(f"no {label} timer unit found ({' or '.join(candidates)}); "
+            f"the installer provides it, this command only switches it")
     if action == "status":
-        status = _timer_status(candidates, label)
-        print(status["unit"])
-        if status["enabled"] is not None:
-            print(f"  is-enabled: {status['enabled']}")
-            print(f"  is-active: {status['active']}")
-            if status["timers"]:
-                print(status["timers"])
-        return status["unit"]
-    unit = _timer_unit(candidates, label)
+        print(f"{unit}")
+        if not TEST_MODE:
+            for query in ("is-enabled", "is-active"):
+                result = subprocess.run(["systemctl", query, unit],
+                                        capture_output=True, text=True)
+                print(f"  {query}: {result.stdout.strip() or 'unknown'}")
+            result = subprocess.run(["systemctl", "list-timers", "--no-pager",
+                                     unit], capture_output=True, text=True)
+            if result.stdout.strip():
+                print(result.stdout.strip())
+        return unit
     verb = "enable" if action == "enable" else "disable"
     system_run(["systemctl", verb, "--now", unit])
     print(f"{label} {verb}d ({unit})")
@@ -9319,12 +9423,6 @@ def autokill_settings(action):
     Xray, newest-session termination for SSH. This switches that timer."""
     return _timer_control(["vps-autoscript-enforce.timer"], action,
                           "autokill/enforce")
-
-
-def autokill_status():
-    """The enforce timer structured, for panels (see _timer_status)."""
-    return _timer_status(["vps-autoscript-enforce.timer"],
-                         "autokill/enforce")
 
 
 QUIC_NOTE = ("Forces YouTube and similar apps from QUIC to TCP inside "
@@ -9442,6 +9540,150 @@ def bot_control(action):
           else "Telegram bot stopped")
 
 
+# --- Web panel (web_panel.py, HTTPS 2083) -----------------------------------
+# No default password: an unconfigured panel serves only a first-visit
+# setup page guarded by a random one-time code, which status below shows
+# the owner. The password prompt, credential and code files are
+# web_panel.py's alone -- this file never sees a panel password, it only
+# runs the subprocess and works the systemd unit around it.
+
+def _web_panel_path():
+    """web_panel.py as installed, else beside this file (a repo checkout)."""
+    candidates = [f"{LIB_DIR}/web_panel.py",
+                  os.path.join(os.path.dirname(
+                      os.path.realpath(__file__)), "web_panel.py")]
+    for path in candidates:
+        if os.path.isfile(path):
+            return path
+    return candidates[0]
+
+
+def _web_panel_run(*args):
+    path = _web_panel_path()
+    if not os.path.isfile(path):
+        die(f"{path} is missing; rerun install.sh (or menu update --yes) "
+            f"to install the web panel")
+    # Hand over the paths this process is using, so an ETC_DIR or port
+    # override can never leave the two files talking about different
+    # credential files. stdio is inherited: set-password prompts the
+    # owner on the terminal, hidden, and nothing is captured here.
+    env = {**os.environ, "VPS_AUTOSCRIPT_PANEL_AUTH": WEB_PANEL_AUTH,
+           "VPS_AUTOSCRIPT_PANEL_PORT": str(WEB_PANEL_PORT)}
+    return subprocess.run([sys.executable, path, *args], env=env)
+
+
+def _web_panel_setup_code():
+    """Pending one-time code from web_panel.py, or '' when configured."""
+    path = _web_panel_path()
+    if not os.path.isfile(path):
+        return ""
+    env = {**os.environ, "VPS_AUTOSCRIPT_PANEL_AUTH": WEB_PANEL_AUTH,
+           "VPS_AUTOSCRIPT_PANEL_PORT": str(WEB_PANEL_PORT)}
+    try:
+        out = subprocess.run([sys.executable, path, "setup-code"], env=env,
+                             capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def _web_panel_unit_present():
+    return TEST_MODE or unit_exists(WEB_PANEL_UNIT)
+
+
+def web_panel_control(state, action="status", yes=False):
+    url = _web_panel_url(state)
+    if action == "status":
+        configured = _web_panel_configured()
+        print(f"web panel: {'configured' if configured else 'not set up'}"
+              f"  {url}")
+        print(f"unit:      {WEB_PANEL_UNIT} {_unit_state(WEB_PANEL_UNIT)}"
+              + ("" if TEST_MODE else
+                 f", {'enabled' if _unit_enabled(WEB_PANEL_UNIT) else 'disabled'}"))
+        print(f"port:      TCP {WEB_PANEL_PORT} "
+              + ("listening" if WEB_PANEL_PORT in listening_ports()["tcp"]
+                 else "not listening"))
+        print(f"code:      {_web_panel_path()}"
+              + ("" if os.path.isfile(_web_panel_path()) else "  (MISSING)"))
+        if not configured:
+            code = _web_panel_setup_code()
+            if code:
+                print(f"setup code: {code}")
+            print("no default password exists. Open the URL above and "
+                  "create the admin account with that one-time code "
+                  "(or in the terminal: menu web-panel setup)")
+        return
+    if action == "setup":
+        if _web_panel_run("set-password").returncode != 0:
+            die("the panel password was not set; nothing was changed")
+        if not _web_panel_configured():
+            die(f"set-password reported success but {WEB_PANEL_AUTH} is "
+                f"still absent; the panel is NOT set up")
+        if not _web_panel_unit_present():
+            print(f"password set, but the {WEB_PANEL_UNIT} unit is missing; "
+                  f"rerun install.sh to install it, then: menu web-panel start")
+            return
+        # Restart, not just start: a reset password must take over from a
+        # panel that is already running on the old one.
+        system_run(["systemctl", "enable", WEB_PANEL_UNIT])
+        system_run(["systemctl", "restart", WEB_PANEL_UNIT])
+        print(f"web panel ready: {url}" if TEST_MODE
+              or _unit_active(WEB_PANEL_UNIT)
+              else f"password set and the unit enabled, but it is not "
+                   f"active; see: journalctl -u {WEB_PANEL_UNIT}")
+        return
+    if action in ("start", "restart"):
+        if not _web_panel_unit_present():
+            die(f"the {WEB_PANEL_UNIT} unit is missing; rerun install.sh")
+        if action == "start":
+            system_run(["systemctl", "enable", "--now", WEB_PANEL_UNIT])
+        else:
+            system_run(["systemctl", "restart", WEB_PANEL_UNIT])
+        print(f"web panel {'enabled and started' if action == 'start' else 'restarted'}: {url}")
+        return
+    if action == "stop":
+        # Disabled as well as stopped, so a reboot or an installer rerun
+        # does not quietly bring back a panel the owner switched off.
+        system_run(["systemctl", "disable", "--now", WEB_PANEL_UNIT],
+                   check=False)
+        print("web panel stopped and disabled (password kept; "
+              "menu web-panel start switches it back on)")
+        return
+    if action == "clear":
+        if not _web_panel_configured():
+            print("no panel credentials to clear")
+            return
+        if not yes:
+            try:
+                answer = input("type YES to delete the web panel "
+                               "credentials: ").strip()
+            except EOFError:
+                answer = ""
+            if answer != "YES":
+                print("cancelled; the panel credentials are untouched")
+                return
+        # Down first, so nothing keeps serving on credentials that are
+        # about to stop existing; back up after, serving only the
+        # first-visit setup page under a fresh one-time code.
+        system_run(["systemctl", "stop", WEB_PANEL_UNIT], check=False)
+        if os.path.isfile(_web_panel_path()):
+            if _web_panel_run("clear-credentials").returncode != 0:
+                die("clear-credentials failed; the panel is stopped, but "
+                    f"check {WEB_PANEL_AUTH} by hand")
+        elif os.path.isfile(WEB_PANEL_AUTH):
+            os.unlink(WEB_PANEL_AUTH)  # panel code gone; still honour this
+        if _web_panel_unit_present():
+            system_run(["systemctl", "enable", "--now", WEB_PANEL_UNIT],
+                       check=False)
+        code = _web_panel_setup_code()
+        print("web panel credentials deleted; first-visit setup is ready "
+              f"at {url}")
+        if code:
+            print(f"setup code: {code}")
+        return
+    die("web-panel takes status, setup, start, stop, restart or clear")
+
+
 # --- Cloudflare DNS, update, SlowDNS, UDP ----------------------------------
 
 def zone_candidates(domain):
@@ -9527,354 +9769,389 @@ def cloudflare_dns(state, domain=None, ip=None, proxied=False,
             "other_records": others, "message": message}
 
 
-# --- Released versions: check, update, repair, rollback ------------------
-#
-# install.sh alone carries SCRIPT_VERSION. A verified install writes
-# VERSION_FILE; main carries versions.json, the release manifest. A
-# client may only ever name a version and an action (update, repair or
-# rollback) -- never a URL, ref or commit. This backend resolves that
-# against the manifest, checks the action makes sense for what is
-# installed, downloads the installer from the release's exact commit,
-# verifies edition, version and SHA-256, and only a file verified that
-# way (with its metadata sidecar) can ever be run. Unreleased code on
-# main is therefore never installed by an update check.
+# --- Versioning, update checking and rollback ------------------------------
+# install.sh is the only place SCRIPT_VERSION is written. After its
+# verification passes (and only then) it records /etc/vps-autoscript/
+# version.json; versions.json on main lists released versions with the
+# exact commit and installer SHA-256 for each (RELEASING.md). A panel
+# client may select a version and one of the three actions below, and
+# nothing else: no URL, ref or commit ever comes from a client. This
+# backend re-resolves the manifest, checks the action means what it
+# says against the installed marker, downloads install.sh at the
+# manifest's exact commit, and verifies edition, SCRIPT_VERSION and
+# SHA-256 before the file is even offered for a typed confirmation.
 
-_VERSION_RE = re.compile(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})"
-                         r"\.(0|[1-9][0-9]{0,5})")
-_RELEASE_ACTIONS = ("update", "repair", "rollback")
-ROLLBACK_WARNING = (
-    "Rollback reruns that older installer, keeping accounts, settings "
-    "and certificates. It is not a snapshot: OS packages are not "
-    "downgraded, files or units a newer version added may remain, and "
-    "an old installer may refuse a newer OS than it supports. A "
-    "backup is taken first.")
+RELEASE_ACTIONS = ("update", "repair", "rollback")
+_VERSION_RE = re.compile(
+    r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+_COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_INSTALLER_MAX = 2 * 1024 * 1024
+_MANIFEST_MAX = 1024 * 1024
 
 
 def version_tuple(value):
-    """(1, 10, 0) for "1.10.0" or "v1.10.0"; die on anything else.
+    """(1, 10, 0) for "1.10.0" or "v1.10.0", else None.
 
-    Numeric, so 1.10 sorts after 1.9. Storage never carries the v --
-    the manifest and marker validators check that before calling this
-    -- but a person typing v1.0.0 means 1.0.0.
+    Numeric, so 1.10 sorts after 1.9. Input may carry the v people
+    type; storage never does (see _stored_version).
     """
-    text = str(value or "").strip()
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
     if text[:1] in ("v", "V"):
         text = text[1:]
-    match = _VERSION_RE.fullmatch(text)
-    if not match:
-        die(f"that is not a version like 1.0.0: {value!r}")
-    return tuple(int(part) for part in match.groups())
+    match = _VERSION_RE.match(text)
+    return tuple(int(part) for part in match.groups()) if match else None
 
 
-def _normalise_version(value):
-    return ".".join(str(part) for part in version_tuple(value))
+def _stored_version(value):
+    """A stored X.Y.Z exactly as written, or None: no v, no spaces,
+    no leading zeros, no suffixes."""
+    return value if isinstance(value, str) and _VERSION_RE.match(value) \
+        else None
+
+
+def _input_version(value):
+    parts = version_tuple(value)
+    return ".".join(str(part) for part in parts) if parts else None
 
 
 def installed_version():
-    """The version marker a verified install wrote; never raises.
+    """The version marker, always a dict and never an exception.
 
-    Missing (a pre-versioning install), corrupt, or another edition's
-    marker all read as unknown, with the reason kept for the operator.
-    A valid version with a missing or unusable installer hash keeps the
-    version and says the hash is unknown, rather than pretending.
+    Missing (an install from before versioning), corrupt, another
+    edition's, or a version that is not stored X.Y.Z all read as
+    unknown with a plain reason. A missing or unusable installer hash
+    (the installer ran from stdin, say) keeps the version and says
+    the hash is unknown, which is exactly what it is.
     """
-    unknown = {"edition": EDITION, "version": None,
-               "installer_sha256": None, "installed_at": None,
-               "known": False, "note": ""}
+    marker = {"edition": EDITION, "version": None,
+              "installer_sha256": None, "installed_at": None,
+              "known": False, "error": ""}
     try:
         with open(VERSION_FILE, encoding="utf-8") as fh:
-            marker = json.load(fh)
+            data = json.load(fh)
     except FileNotFoundError:
-        unknown["note"] = ("no version marker; this install predates "
-                           "versioning, or the marker was removed")
-        return unknown
+        marker["error"] = ("no version marker on this server (installed "
+                           "before versioning, or the marker was removed)")
+        return marker
     except (OSError, ValueError):
-        unknown["note"] = "the version marker is unreadable or corrupt"
-        return unknown
-    if not isinstance(marker, dict):
-        unknown["note"] = "the version marker is corrupt"
-        return unknown
-    if marker.get("edition") != EDITION:
-        unknown["note"] = ("the version marker is for "
-                           f"{marker.get('edition') or 'another edition'}, "
-                           f"not {EDITION}")
-        return unknown
-    version = marker.get("version")
-    if not isinstance(version, str) or not _VERSION_RE.fullmatch(version):
-        unknown["note"] = "the version marker holds no usable version"
-        return unknown
-    digest = marker.get("installer_sha256")
-    if not (isinstance(digest, str)
-            and re.fullmatch(r"[0-9a-f]{64}", digest)):
-        digest = None
-    installed_at = marker.get("installed_at")
-    return {"edition": EDITION, "version": version,
-            "installer_sha256": digest,
-            "installed_at": (installed_at if isinstance(installed_at, str)
-                             and installed_at else None),
-            "known": True,
-            "note": ("" if digest else
-                     "the installer's hash was not recorded "
-                     "(it was not run from a file)")}
+        marker["error"] = "the version marker is unreadable or not JSON"
+        return marker
+    if not isinstance(data, dict) or data.get("edition") != EDITION:
+        marker["error"] = "the version marker is not this edition's"
+        return marker
+    version = _stored_version(data.get("version"))
+    if version is None:
+        marker["error"] = "the version marker holds no plain X.Y.Z version"
+        return marker
+    marker["version"] = version
+    marker["known"] = True
+    digest = data.get("installer_sha256")
+    if isinstance(digest, str) and _SHA256_RE.match(digest):
+        marker["installer_sha256"] = digest
+    stamp = data.get("installed_at")
+    if isinstance(stamp, str) and re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", stamp):
+        marker["installed_at"] = stamp
+    return marker
 
 
-def _version_label(installed=None):
-    installed = installed_version() if installed is None else installed
-    return f"v{installed['version']}" if installed.get("version") else "unknown"
+def version_label(marker=None):
+    marker = installed_version() if marker is None else marker
+    return f"v{marker['version']}" if marker.get("version") \
+        else "version unknown"
 
 
-def print_version():
-    installed = installed_version()
-    print(f"{BRAND} · {DISPLAY_NAME} {version_badge(installed)}")
-    print(f"edition: {EDITION}")
-    if installed["known"]:
-        print(f"installer sha256: "
-              f"{installed['installer_sha256'] or 'unknown'}")
-        print(f"installed at:     {installed['installed_at'] or 'unknown'}")
-    if installed["note"]:
-        print(installed["note"])
-    return installed
+def version_badge(marker=None):
+    """The prominent header badge, honest without a usable marker."""
+    return f"[ {version_label(marker)} ]"
 
 
-def validate_versions_manifest(manifest):
-    """A strict, normalised manifest, versions sorted oldest first.
+def validate_versions_manifest(data):
+    """A strict, normalised manifest, or a plain ManageError.
 
-    Extra fields are ignored, so an old client can still read a newer
-    manifest; everything this client acts on is checked exactly:
-    edition, X.Y.Z with no v, no duplicate version, commit or hash,
-    40-hex commit, 64-hex installer hash, a real release date and a
-    sane state version.
+    Edition must be this one, versions stored X.Y.Z with no dupes,
+    commits and hashes exact lowercase hex, a real release date and
+    a sane state version. Unknown extra fields are dropped rather
+    than refused, so a future manifest still reads on an old install.
+    Versions come back oldest first, sorted numerically.
     """
-    if not isinstance(manifest, dict):
+    if not isinstance(data, dict):
         die("the release manifest is not a JSON object; refusing it")
-    if manifest.get("edition") != EDITION:
-        die(f"the release manifest is for "
-            f"{manifest.get('edition') or 'another edition'}, not "
+    if data.get("edition") != EDITION:
+        die(f"the release manifest is for {data.get('edition')!r}, not "
             f"{EDITION}; refusing it")
-    entries = manifest.get("versions")
-    if not isinstance(entries, list) or len(entries) > 1000:
-        die("the release manifest has no usable versions list; refusing it")
-    versions, seen = [], {"version": set(), "commit": set(),
-                          "installer_sha256": set()}
+    entries = data.get("versions")
+    if not isinstance(entries, list):
+        die("the release manifest holds no versions list; refusing it")
+    clean, seen, commits = [], set(), set()
     for entry in entries:
         if not isinstance(entry, dict):
             die("the release manifest holds a version that is not an "
                 "object; refusing it")
-        version = entry.get("version")
-        if not isinstance(version, str) \
-                or not _VERSION_RE.fullmatch(version):
+        version = _stored_version(entry.get("version"))
+        if version is None:
             die(f"the release manifest holds a bad version "
-                f"{version!r} (X.Y.Z, no v); refusing it")
-        commit, digest = entry.get("commit"), entry.get("installer_sha256")
-        if not (isinstance(commit, str)
-                and re.fullmatch(r"[0-9a-f]{40}", commit)):
-            die(f"release {version} in the manifest has no 40-hex "
-                f"commit; refusing the manifest")
-        if not (isinstance(digest, str)
-                and re.fullmatch(r"[0-9a-f]{64}", digest)):
-            die(f"release {version} in the manifest has no installer "
-                f"SHA-256; refusing the manifest")
+                f"{entry.get('version')!r} (plain X.Y.Z, no v); refusing it")
+        if version in seen:
+            die(f"the release manifest lists {version} twice; refusing it")
+        seen.add(version)
+        commit = entry.get("commit")
+        if not isinstance(commit, str) or not _COMMIT_RE.match(commit):
+            die(f"the release manifest's {version} commit is not a full "
+                f"40-character commit; refusing it")
+        if commit in commits:
+            die("the release manifest gives two versions one commit; "
+                "refusing it")
+        commits.add(commit)
+        digest = entry.get("installer_sha256")
+        if not isinstance(digest, str) or not _SHA256_RE.match(digest):
+            die(f"the release manifest's {version} installer SHA-256 is "
+                f"not a SHA-256; refusing it")
         released = entry.get("released")
         try:
-            if not isinstance(released, str) or not re.fullmatch(
-                    r"[0-9]{4}-[0-9]{2}-[0-9]{2}", released):
-                raise ValueError
-            datetime.date.fromisoformat(released)
-        except ValueError:
-            die(f"release {version} in the manifest has no real "
-                f"released date (YYYY-MM-DD); refusing the manifest")
+            day = datetime.date.fromisoformat(released)
+        except (TypeError, ValueError):
+            day = None
+        if day is None or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",
+                                           str(released)):
+            die(f"the release manifest's {version} release date is not "
+                f"YYYY-MM-DD; refusing it")
         state_version = entry.get("state_version")
-        if not isinstance(state_version, int) \
-                or isinstance(state_version, bool) \
+        if isinstance(state_version, bool) \
+                or not isinstance(state_version, int) \
                 or not 1 <= state_version <= 1000:
-            die(f"release {version} in the manifest has no sane "
-                f"state_version; refusing the manifest")
-        clean = {"version": version, "commit": commit,
-                 "installer_sha256": digest, "released": released,
-                 "state_version": state_version}
-        for key, values in seen.items():
-            if clean[key] in values:
-                die(f"the release manifest repeats a {key}; refusing it")
-            values.add(clean[key])
-        versions.append(clean)
-    versions.sort(key=lambda e: version_tuple(e["version"]))
-    return {"edition": EDITION, "versions": versions}
+            die(f"the release manifest's {version} state version is not "
+                f"a sane whole number; refusing it")
+        clean.append({"version": version, "commit": commit,
+                      "installer_sha256": digest, "released": released,
+                      "state_version": state_version})
+    clean.sort(key=lambda e: version_tuple(e["version"]))
+    return {"edition": EDITION, "versions": clean}
+
+
+def _fetch(url, limit, what):
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response:
+            body = response.read(limit + 1)
+    except (urllib.error.URLError, OSError) as exc:
+        die(f"could not download {what} from GitHub ({exc}); check this "
+            f"server's network and try again. Nothing was changed")
+    if len(body) > limit:
+        die(f"{what} came back implausibly large ({len(body)} bytes); "
+            f"refusing it")
+    return body
 
 
 def fetch_versions():
-    """The validated release manifest from main; plain errors only."""
+    """versions.json from main, validated. Network and manifest
+    failures are one plain sentence each, never a traceback."""
+    body = _fetch(VERSIONS_URL, _MANIFEST_MAX, "the release manifest")
     try:
-        with urllib.request.urlopen(VERSIONS_URL, timeout=30) as response:
-            body = response.read(1024 * 1024 + 1)
-    except (urllib.error.URLError, OSError) as exc:
-        die(f"could not check for updates: {VERSIONS_URL} could not be "
-            f"fetched ({exc}). Nothing was changed; check the server's "
-            f"network and try again")
-    if len(body) > 1024 * 1024:
-        die("the release manifest is implausibly large; refusing it")
-    try:
-        manifest = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
-        die(f"{VERSIONS_URL} did not return a JSON release manifest; "
-            f"refusing it")
-    return validate_versions_manifest(manifest)
+        data = json.loads(body.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        die("the release manifest on GitHub is not valid JSON; refusing "
+            "it. Nothing was changed")
+    return validate_versions_manifest(data)
 
 
 def _current_state_version(state):
     value = (state or {}).get("version")
     return value if isinstance(value, int) \
-        and not isinstance(value, bool) and value >= 1 else 2
+        and not isinstance(value, bool) and value >= 1 else STATE_VERSION
+
+
+def _state_refusal(entry, current):
+    if entry["state_version"] < current:
+        return (f"v{entry['version']} expects state version "
+                f"{entry['state_version']}, and this server's state is "
+                f"already version {current}; refusing, because that "
+                f"installer could lose or misread accounts")
+    return ""
 
 
 def update_status(state=None, manifest=None):
-    """Installed against released, and what may sensibly be done.
+    """Installed marker against the released manifest.
 
-    One dict for every surface: status is empty, latest,
-    update_available, modified, newer or unknown; update and repair
-    are the release each action would install (or None); previous is
-    the rollback list, newest first. Every release carries compatible,
-    False when its state_version is older than this box's state.
+    status is one of no-releases, unknown, latest, modified,
+    update-available or newer; message says it plainly. update and
+    repair are the actionable entries (or None), previous is every
+    rollback target newest first, and each entry carries installable
+    plus a plain refusal when its state version is too old.
     """
     if state is None:
-        state = load_state()
+        try:
+            state = load_state()
+        except ManageError:
+            state = {}
     manifest = fetch_versions() if manifest is None \
         else validate_versions_manifest(manifest)
-    current_state = _current_state_version(state)
-    versions = [dict(entry,
-                     compatible=entry["state_version"] >= current_state)
-                for entry in manifest["versions"]]
-    installed = installed_version()
-    latest = versions[-1] if versions else None
-    result = {"edition": EDITION, "installed": installed,
-              "current_state_version": current_state,
-              "versions": versions, "latest": latest, "previous": [],
-              "update": None, "repair": None, "status": "empty",
-              "message": ""}
-    if not versions:
-        result["message"] = (
-            "No released versions are in the manifest yet, so there is "
-            "nothing to update or roll back to. This install is "
-            f"{_version_label(installed)}.")
-        return result
-    if not installed["known"]:
-        # No marker to compare: the honest offer is the latest release,
-        # and anything below it as a rollback, with the warning said.
-        result.update(
+    current = _current_state_version(state)
+    entries = []
+    for entry in manifest["versions"]:
+        entry = dict(entry)
+        entry["refusal"] = _state_refusal(entry, current)
+        entry["installable"] = not entry["refusal"]
+        entries.append(entry)
+    marker = installed_version()
+    latest = entries[-1] if entries else None
+    status = {"edition": EDITION, "installed": marker,
+              "versions": entries, "latest": latest, "previous": [],
+              "update": None, "repair": None,
+              "current_state_version": current,
+              "status": "no-releases", "message": ""}
+    if not entries:
+        status["message"] = (
+            f"Installed: {version_label(marker)}. No released versions "
+            f"are in the manifest yet, so there is nothing to update or "
+            f"roll back to.")
+        return status
+    if not marker["known"]:
+        status.update(
             status="unknown", update=latest,
-            previous=list(reversed(versions[:-1])),
-            message=(f"The installed version is unknown "
-                     f"({installed['note']}). The latest release is "
-                     f"v{latest['version']}; installing it records the "
-                     f"version from then on."))
-        return result
-    mine = version_tuple(installed["version"])
-    same = next((e for e in versions
-                 if e["version"] == installed["version"]), None)
-    result["repair"] = same
-    result["previous"] = [e for e in reversed(versions)
+            previous=list(reversed(entries[:-1])),
+            message=(f"Installed version unknown: {marker['error']}. "
+                     f"The latest release is v{latest['version']} "
+                     f"({latest['released']}); installing it is the "
+                     f"safe way to get a known version. Previous "
+                     f"versions below it are offered with that warning "
+                     f"in mind."))
+        return status
+    mine = version_tuple(marker["version"])
+    own = next((e for e in entries if e["version"] == marker["version"]),
+               None)
+    status["previous"] = [e for e in reversed(entries)
                           if version_tuple(e["version"]) < mine]
     hash_note = ""
-    if same and installed["installer_sha256"] != same["installer_sha256"]:
-        hash_note = (" Its installer hash "
-                     + ("is unknown" if not installed["installer_sha256"]
-                        else "does not match the release")
-                     + ", so it may be modified or unreleased code.")
+    if own is not None and marker["installer_sha256"] != \
+            own["installer_sha256"]:
+        hash_note = ("its installer hash is unknown"
+                     if marker["installer_sha256"] is None else
+                     "its installer hash does not match the release")
     if mine > version_tuple(latest["version"]):
-        result.update(
-            status="newer", repair=None,
-            message=(f"This install is v{installed['version']}, newer "
-                     f"than the latest release v{latest['version']} -- "
-                     f"unreleased or modified code. There is no update; "
-                     f"a rollback to a release is below if you want one."))
-    elif mine < version_tuple(latest["version"]):
-        result.update(
-            status="update_available", update=latest,
-            message=(f"v{latest['version']} is available "
-                     f"(released {latest['released']}); this install is "
-                     f"v{installed['version']}"
-                     + ("" if same else ", which is not a release in the "
-                        "manifest") + "." + hash_note))
-    elif hash_note:
-        result.update(
-            status="modified",
-            message=(f"This install says v{installed['version']}, the "
-                     f"latest version number, but its" + hash_note[4:]
-                     + " Repair installs the released "
-                     f"v{latest['version']} exactly."))
+        status.update(
+            status="newer",
+            message=(f"Installed v{marker['version']} is newer than the "
+                     f"latest release v{latest['version']} — an "
+                     f"unreleased or modified build. No update is "
+                     f"offered; previous releases can still be rolled "
+                     f"back to."))
+    elif mine == version_tuple(latest["version"]):
+        status["repair"] = own
+        if hash_note:
+            status.update(
+                status="modified",
+                message=(f"Installed v{marker['version']}, the latest "
+                         f"version, but {hash_note} — modified or "
+                         f"unreleased. Repair reinstalls the exact "
+                         f"released v{latest['version']}."))
+        else:
+            status.update(
+                status="latest",
+                message=(f"Already on the latest release, "
+                         f"v{latest['version']} ({latest['released']}), "
+                         f"installer hash matching."))
     else:
-        result.update(
-            status="latest",
-            message=(f"Already on the latest release, "
-                     f"v{latest['version']}, and the installer hash "
-                     f"matches. Repair can reinstall that same release "
-                     f"if something on the box is broken."))
-    return result
+        status.update(status="update-available", update=latest,
+                      repair=own if hash_note else None)
+        note = (f" Installed v{marker['version']} is not a released "
+                f"version." if own is None else
+                f" Note: {hash_note} — modified or unreleased; repair "
+                f"reinstalls the exact released v{marker['version']} "
+                f"instead." if hash_note else "")
+        status["message"] = (
+            f"Update available: v{marker['version']} → "
+            f"v{latest['version']} ({latest['released']})." + note)
+    return status
 
 
-def _check_installer(script, version, where):
-    """Size, edition and SCRIPT_VERSION of a downloaded installer."""
-    if not 1000 <= len(script) <= 5 * 1024 * 1024:
-        die(f"{where} did not return a plausible installer "
-            f"({len(script)} bytes); refusing it")
-    editions = re.findall(rb'(?m)^SCRIPT_EDITION="([^"]+)"$', script)
-    versions = re.findall(rb'(?m)^SCRIPT_VERSION="([^"]+)"$', script)
-    if editions != [EDITION.encode()] or EDITION.encode() not in script:
-        die(f"{where} is not a {EDITION} installer; refusing it")
-    if versions != [version.encode()]:
-        die(f"{where} does not carry SCRIPT_VERSION=\"{version}\" "
-            f"exactly once; refusing it")
+def _check_release_action(status, entry, action):
+    """The action must mean what it says for this server, checked
+    here from the marker and manifest, never trusted from a client."""
+    marker, latest = status["installed"], status["latest"]
+    target = version_tuple(entry["version"])
+    if action == "update":
+        ok = latest is not None and entry["version"] == latest["version"] \
+            and (not marker["known"]
+                 or version_tuple(marker["version"]) < target)
+        why = "an update is the latest release, newer than this server"
+    elif action == "repair":
+        ok = marker["known"] and entry["version"] == marker["version"]
+        why = "a repair is the released installer of the installed version"
+    else:
+        ok = target < (version_tuple(marker["version"]) if marker["known"]
+                       else version_tuple(latest["version"]))
+        why = ("a rollback is a release older than this server"
+               if marker["known"] else
+               "with the installed version unknown, a rollback is a "
+               "release below the latest")
+    if not ok:
+        die(f"v{entry['version']} is not a {action} for this server "
+            f"({version_label(marker)}): {why}")
+
+
+def _installer_markers(script):
+    found = {}
+    for name in ("SCRIPT_EDITION", "SCRIPT_VERSION"):
+        values = re.findall(rb"(?m)^" + name.encode() + rb'="([^"\n]+)"$',
+                            script)
+        found[name] = values[0].decode("utf-8", "replace") \
+            if len(values) == 1 else None
+    return found
+
+
+def _verify_installer(script, version, digest, what):
+    if len(script) < 1000:
+        die(f"{what} is only {len(script)} bytes; refusing it")
+    markers = _installer_markers(script)
+    if markers["SCRIPT_EDITION"] != EDITION \
+            or EDITION.encode() not in script:
+        die(f"{what} is not a {EDITION} installer "
+            f"(edition {markers['SCRIPT_EDITION']!r}); refusing it")
+    if markers["SCRIPT_VERSION"] != version:
+        die(f"{what} says SCRIPT_VERSION "
+            f"{markers['SCRIPT_VERSION']!r}, not {version}; refusing it")
+    if hashlib.sha256(script).hexdigest() != digest:
+        die(f"{what} does not match its manifest SHA-256; refusing it")
 
 
 def download_release(version, action, state=None, manifest=None):
-    """Download and verify one release the caller may only name.
+    """One verified release installer, in the shared root-only place.
 
-    The version and action are all a client chooses. The manifest is
-    resolved here, the action checked against what is installed
-    (update only to the latest, repair only the installed version,
-    rollback only below it), an older state_version refused, and the
-    installer fetched from the release's exact commit and verified
-    against the manifest hash. Stored root-only under the system-jobs
-    directory, never /tmp: the Telegram unit has PrivateTmp=yes, so a
-    detached job could not see a bot's mkstemp file. The name carries
-    the SHA-256 and a sidecar records what it is; run_update
-    re-verifies both, so a confirmation installs the exact file shown.
+    The caller chose only a version and an action; the commit, URL
+    and hash come from the manifest here. Under the system-jobs
+    directory, never /tmp: the Telegram unit has PrivateTmp=yes, so
+    a detached job could not see a bot's mkstemp file, and no
+    component files sit beside the installer, so it fetches its own
+    pinned components. The name carries the SHA-256, a metadata
+    sidecar records what it is, and run_update re-verifies both.
     """
-    if action not in _RELEASE_ACTIONS:
-        die("action must be update, repair or rollback")
-    wanted = _normalise_version(version)
+    if action not in RELEASE_ACTIONS:
+        die(f"that is not a release action: {action!r}")
+    wanted = _input_version(version)
+    if wanted is None:
+        die(f"that is not a version: {version!r} (for example 1.0.0)")
     status = update_status(state, manifest)
-    release = next((e for e in status["versions"]
-                    if e["version"] == wanted), None)
-    if release is None:
-        die(f"v{wanted} is not a released {EDITION} version in the "
-            f"manifest; nothing was downloaded")
-    allowed = {"update": status["update"], "repair": status["repair"]}
-    if action in allowed:
-        if allowed[action] is None \
-                or allowed[action]["version"] != wanted:
-            die(f"{action} to v{wanted} does not make sense here: "
-                f"{status['message']}")
-    elif wanted not in [e["version"] for e in status["previous"]]:
-        die(f"rollback to v{wanted} does not make sense here: "
-            f"{status['message']}")
-    if release["state_version"] < status["current_state_version"]:
-        die(f"v{wanted} understands state version "
-            f"{release['state_version']}, but this server's state is "
-            f"version {status['current_state_version']}; refusing, "
-            f"because that installer could misread your accounts")
-    url = f"{REPO_RAW_BASE}/{release['commit']}/install.sh"
-    try:
-        with urllib.request.urlopen(url, timeout=60) as response:
-            script = response.read(5 * 1024 * 1024 + 1)
-    except (urllib.error.URLError, OSError) as exc:
-        die(f"could not download the v{wanted} installer from {url} "
-            f"({exc}). Nothing was changed")
-    _check_installer(script, wanted, url)
-    digest = hashlib.sha256(script).hexdigest()
-    if digest != release["installer_sha256"]:
-        die(f"the v{wanted} installer from {url} does not match the "
-            f"SHA-256 in the release manifest; refusing it, nothing "
-            f"was changed")
+    entry = next((e for e in status["versions"]
+                  if e["version"] == wanted), None)
+    if entry is None:
+        die(f"v{wanted} is not a released {EDITION} version"
+            + ("; no versions are released yet"
+               if not status["versions"] else
+               "; released: " + ", ".join(
+                   "v" + e["version"] for e in status["versions"])))
+    _check_release_action(status, entry, action)
+    if entry["refusal"]:
+        die(entry["refusal"])
+    url = f"{REPO_RAW_BASE}/{entry['commit']}/install.sh"
+    script = _fetch(url, _INSTALLER_MAX,
+                    f"the v{entry['version']} installer")
+    _verify_installer(script, entry["version"],
+                      entry["installer_sha256"],
+                      f"the downloaded v{entry['version']} installer")
+    digest = entry["installer_sha256"]
     directory = os.path.join(_ensure_system_jobs_dir(), "downloads")
     os.makedirs(directory, mode=0o700, exist_ok=True)
     with contextlib.suppress(OSError):
@@ -9890,20 +10167,22 @@ def download_release(version, action, state=None, manifest=None):
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
-    metadata = {"version": wanted, "commit": release["commit"],
-                "action": action, "edition": EDITION, "url": url}
-    metadata_path = os.path.join(directory, f"install-{digest}.json")
-    atomic_write(metadata_path, json.dumps(metadata, indent=2) + "\n",
-                 0o600)
-    return {"url": url, "bytes": len(script), "sha256": digest,
-            "path": path, "metadata_path": metadata_path,
-            "version": wanted, "commit": release["commit"],
-            "action": action, "edition": EDITION, "release": release}
+    meta = {"version": entry["version"], "commit": entry["commit"],
+            "action": action, "edition": EDITION, "url": url}
+    atomic_write(os.path.join(directory, f"install-{digest}.json"),
+                 json.dumps(meta, indent=2) + "\n", 0o600)
+    return dict(meta, bytes=len(script), sha256=digest, path=path,
+                released=entry["released"],
+                state_version=entry["state_version"],
+                confirm="ROLLBACK" if action == "rollback" else "RUN")
 
 
-def _downloaded_update(digest):
-    """(path, metadata) for a downloaded release, fully re-verified."""
-    if not re.fullmatch(r"[0-9a-f]{64}", str(digest or "")):
+def downloaded_release(digest):
+    """A downloaded installer re-verified with its sidecar: file,
+    hash, edition and version markers, and metadata that agrees
+    with this edition's raw base and its own commit. A button, a
+    form field or a job record is never proof by itself."""
+    if not _SHA256_RE.match(str(digest or "")):
         die("update needs the SHA-256 of a downloaded installer")
     directory = os.path.join(SYSTEM_JOBS_DIR, "downloads")
     path = os.path.join(directory, f"install-{digest}.sh")
@@ -9912,47 +10191,53 @@ def _downloaded_update(digest):
             script = fh.read()
         with open(os.path.join(directory, f"install-{digest}.json"),
                   encoding="utf-8") as fh:
-            metadata = json.load(fh)
+            meta = json.load(fh)
     except (OSError, ValueError):
         die("that downloaded installer is no longer here, or its "
-            "metadata is unreadable; check for updates again")
-    if hashlib.sha256(script).hexdigest() != digest:
-        die("the downloaded installer no longer matches its SHA-256; "
-            "refusing to run it")
-    if not isinstance(metadata, dict) \
-            or set(metadata) != {"version", "commit", "action",
-                                 "edition", "url"} \
-            or metadata["edition"] != EDITION \
-            or metadata["action"] not in _RELEASE_ACTIONS \
-            or not (isinstance(metadata["version"], str)
-                    and _VERSION_RE.fullmatch(metadata["version"])) \
-            or not (isinstance(metadata["commit"], str)
-                    and re.fullmatch(r"[0-9a-f]{40}", metadata["commit"])) \
-            or metadata["url"] != (f"{REPO_RAW_BASE}/"
-                                   f"{metadata['commit']}/install.sh"):
-        die("the downloaded installer's metadata does not check out; "
-            "refusing to run it. Check for updates again")
-    _check_installer(script, metadata["version"], path)
-    return path, metadata
+            "metadata is unreadable; check for an update again")
+    if not isinstance(meta, dict) or meta.get("edition") != EDITION \
+            or _stored_version(meta.get("version")) is None \
+            or not _COMMIT_RE.match(str(meta.get("commit") or "")) \
+            or meta.get("action") not in RELEASE_ACTIONS \
+            or meta.get("url") != \
+            f"{REPO_RAW_BASE}/{meta.get('commit')}/install.sh":
+        die("that downloaded installer's metadata does not agree with "
+            "this edition; refusing to run it")
+    _verify_installer(script, meta["version"], digest,
+                      "the downloaded installer")
+    return dict(meta, bytes=len(script), sha256=digest, path=path,
+                confirm="ROLLBACK" if meta["action"] == "rollback"
+                else "RUN")
+
+
+def _downloaded_update(digest):
+    return downloaded_release(digest)["path"]
 
 
 def run_update(state, digest):
-    """Run one downloaded, hash-reverified release installer.
+    """Run one already-downloaded, re-verified release installer.
 
-    A backup is taken first and a failed backup aborts before anything
-    runs. The installer is pointed at its own release commit, so the
-    components it fetches (and hash-checks) are that release's, never
-    whatever main has become since.
+    An automatic backup comes first and a failed backup stops the
+    whole thing. VPS_AUTOSCRIPT_RAW points at the release's exact
+    commit, so the components the installer fetches are that
+    commit's, checked against that commit's pins — never main's.
+    system_run passes env straight to subprocess.run (a no-op in
+    test mode), so the rest of this process's environment rides
+    along unchanged.
     """
-    path, metadata = _downloaded_update(digest)
-    print(f"{metadata['action']} to {EDITION} v{metadata['version']} "
-          f"(commit {metadata['commit']})")
-    print("taking an automatic backup first")
-    backup(state)   # raises on failure: no backup, no installer
+    info = downloaded_release(digest)
+    print(f"{info['action']}: {EDITION} v{info['version']} "
+          f"(commit {info['commit']}, sha256 {digest})")
+    try:
+        saved = backup(state)
+    except Exception as exc:
+        die(f"the automatic backup before the {info['action']} failed "
+            f"({exc}); nothing was installed")
+    print(f"automatic backup first: {saved}")
     bot_active = _unit_active("vps-autoscript-telegram")
-    env = dict(os.environ)
-    env["VPS_AUTOSCRIPT_RAW"] = f"{REPO_RAW_BASE}/{metadata['commit']}"
-    system_run(["bash", path, "--domain", state["domain"],
+    env = dict(os.environ,
+               VPS_AUTOSCRIPT_RAW=f"{REPO_RAW_BASE}/{info['commit']}")
+    system_run(["bash", info["path"], "--domain", state["domain"],
                 "--skip-dns-check"], env=env)
     if bot_active:
         # The installer restarts the stack but not the bot, which would
@@ -9960,101 +10245,172 @@ def run_update(state, digest):
         # an update never switches a bot on.
         system_run(["systemctl", "restart", "vps-autoscript-telegram"],
                    check=False)
-        print("Telegram bot restarted on the installed code")
+        print("Telegram bot restarted on the new code")
+    return info
 
 
-def _print_update_status(status):
-    installed = status["installed"]
-    print(f"installed: {DISPLAY_NAME} {version_badge(installed)}"
-          f"  ({EDITION})"
-          + (f" (installed {installed['installed_at']})"
-             if installed["installed_at"] else ""))
-    if status["latest"]:
-        print(f"latest release: v{status['latest']['version']} "
-              f"({status['latest']['released']})")
-    print(status["message"])
+def _run_release_here(state, digest):
+    """Terminal and CLI installs, under the same one-at-a-time lock as
+    every other system operation. A detached job's worker calls
+    run_update directly: its running record is already that lock."""
+    with system_mutation_lock():
+        return run_update(state, digest)
+
+
+def version_report():
+    marker = installed_version()
+    print(f"script:    {BRAND} {DISPLAY_NAME} {version_badge(marker)}")
+    print(f"edition:   {EDITION}")
+    print(f"version:   {marker['version'] or 'unknown'}")
+    print(f"installer: {marker['installer_sha256'] or 'hash unknown'}")
+    print(f"installed: {marker['installed_at'] or 'unknown'}")
+    if not marker["known"]:
+        print(marker["error"])
+    return marker
+
+
+def _status_manifest(status):
+    return {"edition": EDITION, "versions": status["versions"]}
 
 
 def _print_download(info):
-    print(f"downloaded and verified {EDITION} v{info['version']} "
+    print(f"downloaded and verified v{info['version']} "
           f"({info['action']})\n  {info['url']}\n"
           f"  {info['bytes']} bytes, sha256 {info['sha256']}\n"
           f"  saved to {info['path']}")
 
 
-def update_script(state, yes=False, repair=False, manifest=None):
-    """`menu update`: check the manifest, and only with --yes install.
+def update_script(state, yes=False, repair=False):
+    """menu update: check, then update (or repair a modified latest).
 
-    Without --yes an actionable release is downloaded, verified and
-    shown, and nothing runs. Already on the latest release is a no-op
-    even with --yes; --repair is the explicit same-version reinstall.
-    A modified install of the latest version repairs to the release.
+    Without --yes the verified installer is downloaded, shown and
+    not run. Already on the latest release is a no-op unless
+    --repair reinstalls that exact release.
     """
-    status = update_status(state, manifest)
-    _print_update_status(status)
+    status = update_status(state)
+    print(status["message"])
     if repair:
-        if status["repair"] is None:
-            die("there is no released version of this install to repair "
-                "to; check for an update instead")
-        target, action = status["repair"], "repair"
+        entry = next((e for e in status["versions"]
+                      if e["version"] == status["installed"]["version"]),
+                     None)
+        if entry is None:
+            die("there is no released installer of the installed "
+                "version to repair with")
+        action = "repair"
     elif status["update"] is not None:
-        target, action = status["update"], "update"
+        entry, action = status["update"], "update"
     elif status["status"] == "modified":
-        target, action = status["repair"], "repair"
+        entry, action = status["repair"], "repair"
     else:
-        print("nothing to install"
-              + (" (menu update --repair --yes reinstalls this release)"
-                 if status["status"] == "latest" else ""))
-        return status
-    info = download_release(target["version"], action, state,
-                            {"edition": EDITION,
-                             "versions": status["versions"]})
+        return {"status": status, "download": None, "ran": False}
+    info = download_release(entry["version"], action, state,
+                            _status_manifest(status))
     _print_download(info)
     if not yes:
-        print("not run. Read it, then: menu update "
-              + ("--repair " if repair else "") + "--yes   "
-              f"(a backup is taken first, then the installer reruns "
-              f"for {state['domain']}, keeping accounts)")
-        return info
-    run_update(state, info["sha256"])
-    return info
+        print("not run. Read it, then: menu update --yes"
+              + (" --repair" if repair else "")
+              + f"   (it backs up first, then reruns the v"
+                f"{info['version']} installer for {state['domain']}, "
+                f"keeping accounts)")
+        return {"status": status, "download": info, "ran": False}
+    _run_release_here(state, info["sha256"])
+    return {"status": status, "download": info, "ran": True}
 
 
-def rollback_script(state, version=None, yes=False, manifest=None):
-    """`menu rollback [version]`: list, or install one older release.
-
-    No version never guesses, even with --yes: it lists the previous
-    releases. Without --yes the named release is downloaded, verified
-    and shown, and nothing runs.
-    """
-    status = update_status(state, manifest)
-    _print_update_status(status)
+def rollback_script(state, version=None, yes=False):
+    """menu rollback [version]: list previous releases, or go to one."""
+    status = update_status(state)
+    print(status["message"])
     print(ROLLBACK_WARNING)
-    if status["status"] == "unknown" and status["previous"]:
-        print("the installed version is unknown, so these are the "
-              "releases below the latest; be sure one is really older "
-              "than what is on the box")
     if version is None:
         if not status["previous"]:
             print("no previous released versions to roll back to")
-        else:
-            print("previous versions:")
-            for entry in status["previous"]:
-                print(f"  v{entry['version']}  {entry['released']}"
-                      + ("" if entry["compatible"] else
-                         "  (state version too old for this server)"))
+        for entry in status["previous"]:
+            print(f"  v{entry['version']}  {entry['released']}"
+                  + (f"  — refused: {entry['refusal']}"
+                     if entry["refusal"] else ""))
+        if status["previous"]:
             print("roll back with: menu rollback VERSION --yes")
-        return status
+        return {"status": status, "download": None, "ran": False}
     info = download_release(version, "rollback", state,
-                            {"edition": EDITION,
-                             "versions": status["versions"]})
+                            _status_manifest(status))
     _print_download(info)
     if not yes:
         print(f"not run. Read it, then: menu rollback "
               f"{info['version']} --yes")
-        return info
-    run_update(state, info["sha256"])
-    return info
+        return {"status": status, "download": info, "ran": False}
+    _run_release_here(state, info["sha256"])
+    return {"status": status, "download": info, "ran": True}
+
+
+def _terminal_release(state, status, entry, action):
+    info = download_release(entry["version"], action, state,
+                            _status_manifest(status))
+    _print_download(info)
+    if action == "rollback":
+        print(ROLLBACK_WARNING)
+    print("An automatic backup is taken first; accounts and settings "
+          "are kept and most services restart.")
+    if _ask(f"type {info['confirm']} to install that exact file, "
+            f"anything else cancels") != info["confirm"]:
+        print("cancelled; the download was not run")
+        return None
+    return _run_release_here(state, info["sha256"])
+
+
+def _terminal_choice(options):
+    """A 1-based choice among (label, ...) options, or None for 0."""
+    for number, option in enumerate(options, 1):
+        print(f"  [{number}] {option[0]}")
+    print("  [0] Back")
+    answer = _ask("choose", "0")
+    if answer.isdigit() and 1 <= int(answer) <= len(options):
+        return options[int(answer) - 1]
+    return None
+
+
+def update_menu(state):
+    """System & Tools 18 in the terminal: installed version, check,
+    previous versions. Checking is the only network call, and only
+    when asked for."""
+    marker = installed_version()
+    print(f"Installed: {DISPLAY_NAME} {version_badge(marker)}"
+          + (f" ({marker['installed_at']})" if marker["installed_at"]
+             else ""))
+    if not marker["known"]:
+        print(marker["error"])
+    chosen = _terminal_choice([("Check for update", "check"),
+                               ("Previous versions / Rollback",
+                                "previous")])
+    if chosen is None:
+        return
+    status = update_status(state)
+    print(status["message"])
+    if chosen[1] == "previous":
+        print(ROLLBACK_WARNING)
+        if not status["previous"]:
+            print("no previous released versions to roll back to")
+            return
+        options = [(f"v{e['version']}  {e['released']}"
+                    + ("  — refused, state too old" if e["refusal"]
+                       else ""), e, "rollback")
+                   for e in status["previous"]]
+    else:
+        # Already-latest lands here with repair as its one offer.
+        options = []
+        if status["update"] is not None:
+            entry = status["update"]
+            options.append((f"Update to v{entry['version']} "
+                            f"({entry['released']})", entry, "update"))
+        if status["repair"] is not None:
+            entry = status["repair"]
+            options.append((f"Repair / reinstall the released "
+                            f"v{entry['version']}", entry, "repair"))
+        if not options:
+            return
+    chosen = _terminal_choice(options)
+    if chosen is not None:
+        _terminal_release(state, status, chosen[1], chosen[2])
 
 
 # --- DNSTT (DNS tunnel to OpenSSH) and the UDP 53 multiplexer ------------------
@@ -10558,37 +10914,6 @@ def system_tool(tool_id):
     die(f"no such system tool: {tool_id}")
 
 
-def system_groups():
-    """SYSTEM_TOOL_GROUPS resolved against SYSTEM_TOOLS, in page order.
-
-    Each group: id, title, first, last, page (1-based), pages, and
-    tools as (number, id, label, hint, kind) -- the registry's own
-    numbers, names, hints and order, so no panel can drift."""
-    groups = []
-    for page, (gid, title, first, last) in enumerate(
-            SYSTEM_TOOL_GROUPS, 1):
-        groups.append({
-            "id": gid, "title": title, "first": first, "last": last,
-            "page": page, "pages": len(SYSTEM_TOOL_GROUPS),
-            "tools": [(number,) + SYSTEM_TOOLS[number - 1]
-                      for number in range(first, last + 1)]})
-    return groups
-
-
-def system_group(page):
-    """One group by 1-based page, wrapping at both ends, so Previous
-    on page 1 and Next on the last page are real pages, never dead."""
-    groups = system_groups()
-    return groups[(int(page) - 1) % len(groups)]
-
-
-def system_group_for(tool_id):
-    """The group a tool lives in: where Back and Cancel must land."""
-    number = system_tool(tool_id)[0]
-    return next(group for group in system_groups()
-                if group["first"] <= number <= group["last"])
-
-
 def _boot_id():
     try:
         with open("/proc/sys/kernel/random/boot_id", encoding="utf-8") as fh:
@@ -10801,8 +11126,8 @@ def start_system_job(tool_id, params=None, surface="panel"):
         for name in ("VPS_AUTOSCRIPT_ETC_DIR", "VPS_AUTOSCRIPT_STATE",
                      "VPS_AUTOSCRIPT_SYSTEM_JOBS",
                      "VPS_AUTOSCRIPT_VERSION_FILE",
-                     "VPS_AUTOSCRIPT_VERSIONS_URL",
                      "VPS_AUTOSCRIPT_RAW_BASE",
+                     "VPS_AUTOSCRIPT_VERSIONS_URL",
                      "VPS_AUTOSCRIPT_UNINSTALL_LOG"):
             if os.environ.get(name):
                 cmd.append(f"--setenv={name}={os.environ[name]}")
@@ -11359,749 +11684,440 @@ def _accounts_menu(state):
     _submenu(state, "ALL ACCOUNTS", entries)
 
 
-# --- System & Tools, terminal presentation -----------------------------
-# Interactive only. The grouping is SYSTEM_TOOL_GROUPS and every fact
-# comes from the same structured helpers Telegram renders
-# (service_status_report, ports_status, system_information,
-# bandwidth_status, speed_limit_status, autokill_status,
-# slowdns_status, job records) -- never from parsing the plain
-# printers, which stay plain and scriptable for the CLI. Long or
-# live backend output (Certbot, an installer, Speedtest) is still
-# shown live under a styled heading, never captured to be prettied.
+# --- System & Tools in the terminal: four groups, styled results ----------
+# Interactive only. The CLI commands keep their plain, scriptable output;
+# these screens render the same structured data the panels use.
 
-def _system_mark(value):
-    return (_good("●") if value == "green"
-            else _warn("●") if value == "amber"
-            else _bad("●") if value == "red" else _dim("○"))
+def _dot(state):
+    return {"green": _good("●"), "amber": _warn("●"), "red": _bad("●"),
+            "up": _good("●"), "attention": _bad("●")}.get(state, _dim("○"))
 
 
-def _tool_box_title(tool_id):
-    number, _tid, label, _hint, _kind = system_tool(tool_id)
-    return f"{number} · {label.upper()}"
-
-
-def _wrapped_rows(text, width, indent=0, paint=None):
-    room = max(10, width - 4 - indent)
-    pieces = textwrap.wrap(str(text), room, break_long_words=True,
-                           break_on_hyphens=False) or [""]
-    return [" " * indent + (paint(piece) if paint else piece)
-            for piece in pieces]
-
-
-def _packed_rows(parts, width, sep="  ·  "):
-    """Coloured parts packed onto as few rows as the box allows."""
-    rows, row = [], ""
-    for part in parts:
-        if row and _vlen(row) + len(sep) + _vlen(part) > width - 4:
-            rows.append(row)
-            row = part
-        else:
-            row = row + sep + part if row else part
-    if row:
-        rows.append(row)
-    return rows
-
-
-def _system_cell(key, label, hint, room):
-    text = f"{_num(str(key).rjust(2))}  {_head(label)}"
-    if hint and _vlen(text) + 2 + len(hint) <= room:
-        text += _dim(f"  {hint}")
-    return text
-
-
-def _nav_rows(pairs, width):
-    """Aligned two-column navigation, the menu box's own columns."""
+def _system_nav_rows(width, left, right):
     column = (width - 6) // 2
+    return _pad(left, column) + _dim("│ ") + right
+
+
+def _system_index_lines(state, width=None, notice=""):
+    width = width or _term_width()
+    lines = _mini_header(state, "SYSTEM & TOOLS", width,
+                         note="19 options · 4 groups")
     rows = []
-    for left, right in pairs:
-        row = _pad(_system_cell(left[0], left[1], "", column), column)
-        if right:
-            row += _dim("│ ") + _system_cell(right[0], right[1], "", column)
-        rows.append(row.rstrip())
-    return rows
-
-
-def _system_index_box(width, job=None):
-    rows = [_system_cell(group["page"], group["title"],
-                         f"{group['first']}–{group['last']}", width - 4)
-            for group in system_groups()]
-    rows.append(None)
+    if notice:
+        rows += [_warn(notice), None]
+    job = latest_system_job()
     if job:
-        rows.append(_system_cell(
-            "J", "Job status / result",
-            f"{job.get('label') or job.get('tool')} · {job.get('state')}",
-            width - 4))
-    rows += _nav_rows([(("0", "Back"), ("M", "Main menu"))], width)
-    return _box("SYSTEM & TOOLS", rows, width)
+        rows += [f"{_accent('Latest job')}  {job['label']} · "
+                 f"{job['state']}", None]
+    for index, (_gid, label, _icon, first, last) in enumerate(
+            SYSTEM_TOOL_GROUPS, 1):
+        rows.append(f"{_num(index)}  {_head(label)}"
+                    + _dim(f"  {first}–{last}"))
+    rows += [None]
+    rows.append(_system_nav_rows(
+        width, f"{_num('J')}  Job status / result" if job else "",
+        f"{_num('M')}  Main menu"))
+    return lines + _box("GROUPS", rows, width)
 
 
-def _system_group_box(group, width):
-    rows = [_system_cell(number, label, hint, width - 4)
-            for number, _tid, label, hint, _kind in group["tools"]]
-    rows.append(None)
-    rows += _nav_rows([(("P", "Previous"), ("N", "Next")),
-                       (("0", "Back"), ("M", "Main menu"))], width)
-    return _box(f"{group['title'].upper()} · "
-                f"{group['page']}/{group['pages']}", rows, width)
+def _system_group_lines(state, group, width=None, notice=""):
+    width = width or _term_width()
+    index, _gid, label, _icon, first, last = system_tool_group(group)
+    lines = _mini_header(state, label.upper(), width,
+                         note=f"group {index}/4 · {first}–{last}")
+    rows = [_warn(notice), None] if notice else []
+    for number, _tid, name, hint, _kind in system_group_tools(index):
+        text = f"{_num(str(number).rjust(2))}  {_head(name)}"
+        if hint and _vlen(text) + 2 + len(hint) <= width - 4:
+            text += _dim(f"  {hint}")
+        rows.append(text)
+    rows += [None,
+             _system_nav_rows(width, f"{_num('P')}  Previous",
+                              f"{_num('N')}  Next"),
+             _system_nav_rows(width, f"{_num('0')}  Back",
+                              f"{_num('M')}  Main menu")]
+    return lines + _box(f"{index}/4", rows, width)
 
 
-def _system_choose(numbers, keys, hint):
-    """A validated System & Tools choice: an original option number,
-    or one of keys (case-insensitive). Ctrl-C is Back; EOF leaves the
-    menu altogether, as _choose's does."""
-    while True:
-        try:
-            choice = input(f"\n  {_accent('›')} Select "
-                           f"{_dim('[' + hint + ']')}: ").strip()
-        except KeyboardInterrupt:
-            print()
-            return keys.get("0", "back")
-        if choice.isdigit() and int(choice) in numbers:
-            return int(choice)
-        if choice.lower() in keys:
-            return keys[choice.lower()]
-        print(_warn(f"  {choice!r} is not on this menu — pick {hint}"))
-
-
-def _system_pause():
-    """After a result: Enter or 0 back to the exact page that sent
-    you, M to the main menu. Ctrl-C is Back, EOF leaves."""
-    while True:
-        try:
-            choice = input(_dim("\n  Enter/0 Back  ·  M Main menu: ")
-                           ).strip().lower()
-        except KeyboardInterrupt:
-            print()
-            return "back"
-        if choice in ("", "0", "b", "back"):
-            return "back"
-        if choice in ("m", "main"):
-            return "main"
-        print(_warn(f"  {choice!r} is not a choice — "
-                    f"Enter/0 for Back, M for the main menu"))
-
-
-def _run_system_action(fn, own_nav=False):
-    """One tool, errors as a tidy line, then Back / Main menu. A tool
-    with its own navigation (the update menu) returns the answer."""
-    print()
+def _terminal_service_lines(state, width=None):
+    width = width or _term_width()
     try:
-        result = fn()
-    except (ManageError, ValueError, OSError,
-            subprocess.CalledProcessError) as exc:
-        print(f"  {_bad('✗')} {exc}")
-    except KeyboardInterrupt:
-        print(_warn("\n  cancelled"))
-    else:
-        if own_nav and result in ("back", "main"):
-            return result
-    return _system_pause()
-
-
-def _service_status_box(state, width=None, report=None):
-    width = width or _term_width()
-    report = service_status_report(state) if report is None else report
-    if not report:
-        return _box(_tool_box_title("service-status"),
-                    [_dim("No services to report.")], width)
-    counts = {value: sum(1 for e in report if e["state"] == value)
-              for value in ("green", "amber", "red", "unknown", "off")}
-    parts = [f"{_system_mark('green')} {counts['green']} healthy",
-             f"{_system_mark('amber')} {counts['amber']} partial",
-             f"{_system_mark('red')} {counts['red']} down"]
-    if counts["unknown"]:
-        parts.append(f"{_system_mark('unknown')} {counts['unknown']} "
-                     f"not checked")
-    if counts["off"]:
-        parts.append(f"{_system_mark('off')} {counts['off']} off")
-    rows = _packed_rows(parts, width)
-    attention = [e for e in report if e["state"] in ("amber", "red")]
-    unknown = [e for e in report if e["state"] == "unknown"]
-    if attention or unknown:
-        rows += [None, _accent("NEEDS ATTENTION")]
-        for entry in attention:
-            rows.append(f"{_system_mark(entry['state'])} "
-                        f"{_head(entry['label'])}")
-            rows += _wrapped_rows(entry["detail"], width, 2, _dim)
-            check = (entry["units"]
-                     + (["one of " + "/".join(entry["any_of_units"])]
-                        if entry["any_of_units"] else [])
-                     + entry["ports"] + entry["files"])
-            if check:
-                rows += _wrapped_rows("check: " + " · ".join(check),
-                                      width, 2, _dim)
-        if unknown:
-            rows += _wrapped_rows(
-                "○ not checked (no systemctl, or test mode): "
-                + ", ".join(e["label"] for e in unknown), width, 0, _dim)
-    active = [e for e in report if e["state"] == "green"]
-    if active:
+        data = service_status_data(state)
+    except Exception as exc:
+        return _box("1. SERVICE STATUS",
+                    [_warn("Could not read service status"), str(exc)], width)
+    c = data["counts"]
+    rows = [f"{_dot('green')} {c['active']} active   "
+            f"{_dot('amber')} {c['amber']} partly up   "
+            f"{_dot('red')} {c['red']} down"
+            + (f"   {_dot(None)} {c['unknown']} unknown"
+               if c["unknown"] else "")
+            + _dim(f"  of {data['total']}")]
+    if data["attention"]:
+        rows += [None, _warn("NEEDS ATTENTION")]
+        rows += [f"{_dot(s['state'])} {_head(s['label'])} — "
+                 + ("partly up" if s["state"] == "amber" else "down")
+                 for s in data["attention"]]
+    elif data["active"]:
+        rows += [None, _good("All functional services are active.")]
+    if data["active"]:
         rows += [None, _accent("ACTIVE")]
-        cells = [f"{_system_mark('green')} {e['label']}" for e in active]
-        per_row = 4 if width >= 74 else 3 if width >= 58 else 2
-        cell_width = (width - 4) // per_row
-        for i in range(0, len(cells), per_row):
-            rows.append("".join(_pad(c, cell_width)
-                                for c in cells[i:i + per_row]).rstrip())
-    off = [e for e in report if e["state"] == "off"]
-    if off:
-        rows += [None, _accent("OPTIONAL")]
-        rows += [f"{_system_mark('off')} {e['label']} "
-                 f"{_dim('— ' + e['detail'])}" for e in off]
-    return _box(_tool_box_title("service-status"), rows, width)
+        labels = [s["label"] for s in data["active"]]
+        per = 2 if width < 64 else 3
+        rows += [" · ".join(f"{_dot('green')} {x}" for x in labels[i:i + per])
+                 for i in range(0, len(labels), per)]
+    if data["unknown"]:
+        rows += [None, _dim("UNKNOWN"),
+                 " · ".join(s["label"] for s in data["unknown"])]
+    rows += [None, "Green: units active and key ports listening. "
+                   "Optional or switched-off things are not failures."]
+    return _box("1. SERVICE STATUS", rows, width)
 
 
-_PORT_MARKS = {"up": "green", "redirect present": "green",
-               "partly up": "amber", "not checked": "amber",
-               "off": "off", "not listening": "red",
-               "redirect MISSING": "red"}
-
-
-def _ports_box(width=None, status=None):
+def _terminal_ports_lines(width=None):
     width = width or _term_width()
-    status = ports_status() if status is None else status
-    if not status:
-        return _box(_tool_box_title("ports"),
-                    [_dim("No ports to report.")], width)
-    up = [r for r in status if _PORT_MARKS.get(r["mark"]) == "green"]
-    attention = [r for r in status
-                 if _PORT_MARKS.get(r["mark"]) in ("red", "amber")
-                 and r["mark"] != "not checked"]
-    other = [r for r in status if r not in up and r not in attention]
-    rows = _packed_rows(
-        [f"{_system_mark('green')} {len(up)} up",
-         f"{_system_mark('red' if attention else 'off')} "
-         f"{len(attention)} need attention",
-         f"{_system_mark('off')} {len(other)} off / not checked"], width)
+    try:
+        data = ports_data()
+    except Exception as exc:
+        return _box("1. VIEW CURRENT PORTS", [_warn("Could not read ports"), str(exc)],
+                    width)
+    counts = {n: sum(1 for r in data if r["status"] == n)
+              for n in ("up", "attention", "off", "unknown")}
+    rows = [f"{_dot('up')} {counts['up']} up   "
+            f"{_dot('attention')} {counts['attention']} need attention   "
+            f"{_dot(None)} {counts['off'] + counts['unknown']} off/unknown"]
 
-    def section(title, entries):
-        if not entries:
+    def add(heading, mine):
+        if not mine:
             return
-        rows.extend([None, _accent(title)])
-        for row in entries:
-            line = (f"{_system_mark(_PORT_MARKS.get(row['mark']))} "
-                    f"{_dim(_pad(row['protocol'], 7))} "
-                    f"{_head(row['ports'])}")
-            # Coloured text is clipped by the box, never wrapped, so
-            # a long loopback row puts its mark on the next line.
-            if _vlen(line) + 2 + len(row["mark"]) <= width - 4:
-                rows.append(line + "  " + _dim(row["mark"]))
-            else:
-                rows.append(line)
-                rows.append("    " + _dim(row["mark"]))
-            rows.extend(_wrapped_rows(row["what"], width, 4, _dim))
+        rows.extend([None, heading])
+        for r in mine:
+            mark = "" if r["status"] == "up" and r["mark"] == "up" \
+                else f"  [{r['mark']}]"
+            rows.append(f"{_dot(r['status'])} {r['proto']:<7} "
+                        f"{r['ports']}{mark}")
+            rows.append(f"    {r['what']}")
 
-    section("NEEDS ATTENTION", attention)
-    section("UP", up)
-    section("OFF / NOT CHECKED", other)
-    return _box(_tool_box_title("ports"), rows, width)
+    add(_warn("NEEDS ATTENTION"),
+        [r for r in data if r["status"] == "attention"])
+    for heading, keep in (
+            ("PUBLIC", lambda r: "127.0.0.1" not in r["ports"]
+             and not r["proto"].startswith("udp")),
+            ("UDP", lambda r: "127.0.0.1" not in r["ports"]
+             and r["proto"].startswith("udp")),
+            ("LOOPBACK", lambda r: "127.0.0.1" in r["ports"])):
+        add(_accent(heading),
+            [r for r in data if r["status"] == "up" and keep(r)])
+    add(_dim("OFF OR NOT CHECKED"),
+        [r for r in data if r["status"] in ("off", "unknown")])
+    return _box("1. VIEW CURRENT PORTS", rows, width)
 
 
-def _ports_menu_box(width=None, settings=None):
-    """Option 3: the saved setting, then the five PORTS_OPTIONS."""
+def _terminal_ports_menu_lines(width=None, notice=""):
     width = width or _term_width()
-    status = ports_setting_status(settings)
+    try:
+        settings = ports_settings()
+    except ManageError as exc:
+        return _box("3. PORTS", [_warn("Could not read the ports setting"),
+                                 str(exc), None,
+                                 _system_nav_rows(
+                                     width, f"{_num('0')}  Back",
+                                     f"{_num('M')}  Main menu")], width)
     rows = []
-    for label, value in (
-            ("Mode", status["mode_label"]),
-            ("Specific opened",
-             ", ".join(map(str, status["specific_opened"])) or "none"),
-            ("Specific closed",
-             ", ".join(map(str, status["specific_closed"])) or "none"),
-            ("Outgoing", "open")):
-        pieces = textwrap.wrap(str(value), max(10, width - 21),
-                               break_long_words=True,
-                               break_on_hyphens=False) or [""]
-        rows.append(_kv(label, pieces[0], 16))
-        rows += [" " * 17 + _head(piece) for piece in pieces[1:]]
-    rows += _wrapped_rows(PORTS_NOTE, width, 0, _dim)
-    rows.append(None)
-    for number, label in enumerate(PORTS_OPTIONS, 1):
-        pieces = textwrap.wrap(label, max(10, width - 8),
-                               break_long_words=True,
-                               break_on_hyphens=False) or [""]
-        rows.append(f"{_num(str(number).rjust(2))}  {_head(pieces[0])}")
-        rows += ["    " + _head(piece) for piece in pieces[1:]]
-    rows.append(None)
-    rows += _nav_rows([(("0", "Back"), ("M", "Main menu"))], width)
-    return _box(_tool_box_title("ports"), rows, width)
+    if notice:
+        rows += [notice, None]
+    for label, value in ports_status_rows(settings):
+        row = _kv(label, value, 16)
+        if _vlen(row) <= width - 4:
+            rows.append(row)
+        else:       # a long exception list wraps, never clips
+            rows.append(_dim(label))
+            rows += ["  " + piece for piece in textwrap.wrap(
+                value, max(10, width - 6))]
+    rows += [None, PORTS_NOTE]
+    lines = _box("3. PORTS", rows, width)
+    entries = []
+    for number, _action, label in PORTS_OPTIONS:
+        pieces = textwrap.wrap(label, max(10, width - 8)) or [label]
+        entries.append(f"{_num(number)}  {_head(pieces[0])}")
+        entries += [f"   {_head(piece)}" for piece in pieces[1:]]
+    entries += [None,
+                _system_nav_rows(width, f"{_num('0')}  Back",
+                                 f"{_num('M')}  Main menu")]
+    return lines + _box("MENU", entries, width)
 
 
-def _ports_menu(state):
-    """Option 3's submenu. Returns 'back' (its group page) or 'main'."""
-    def done(settings, message=None):
-        if message:
-            print(f"  {_good('✓')} {message}")
-        for line in ports_setting_lines(settings):
-            print(f"  {line}")
-
-    def close_all():
-        print(_warn(f"  ⚠ {PORTS_CLOSE_WARNING}"))
-        if _ask("close all ports not used by the script? (y/N)"
-                ).lower() not in ("y", "yes"):
-            print("  cancelled")
-            return
-        done(change_ports("close-all"))
-
-    def specific(action):
-        def run():
-            port = validate_specific_port(_ask("port number"))
-            done(change_ports(action, port),
-                 f"port {port} "
-                 f"{'opened' if action == 'open' else 'closed'} "
-                 f"(incoming TCP + UDP)")
-        return run
-
-    actions = [
-        lambda: print("\n".join(_ports_box())),
-        lambda: done(change_ports("open-all")),
-        close_all,
-        specific("open"),
-        specific("close"),
-    ]
+def _ports_menu():
+    """Option 3's own submenu; returns "back" or "main" for the
+    System & Tools navigation around it."""
+    notice = ""
     while True:
         _clear()
-        width = _term_width()
-        print("\n".join(_mini_header(state, "PORTS", width,
-                                     note="incoming TCP + UDP")))
-        print("\n".join(_ports_menu_box(width)))
-        choice = _system_choose(
-            {1, 2, 3, 4, 5}, {"0": "back", "b": "back", "m": "main"},
-            "1-5 · 0 Back · M Main menu")
-        if choice in ("back", "main"):
-            return choice
-        if _run_system_action(actions[choice - 1]) == "main":
+        print("\n".join(_terminal_ports_menu_lines(notice=notice)))
+        notice = ""
+        answer = _system_input("Select 1–5 · 0 Back · M Main menu")
+        if answer is None or answer == "0":
+            return "back"
+        if answer.lower() == "m":
             return "main"
+        if answer == "1":
+            _clear()
+            print("\n".join(_terminal_ports_lines()))
+            if _system_result_nav() == "main":
+                return "main"
+            continue
+        if answer not in ("2", "3", "4", "5"):
+            notice = (f"{answer!r} is not on this page — pick "
+                      f"1–5, 0 or M")
+            continue
+        action = PORTS_OPTIONS[int(answer) - 1][1]
+        try:
+            if action == "close-all":
+                _clear()
+                print("\n".join(_box(
+                    "3. CLOSE ALL PORTS",
+                    [PORTS_CLOSE_WARNING, None, PORTS_NOTE],
+                    _term_width())))
+                if _ask("type YES to go ahead").upper() != "YES":
+                    notice = "Cancelled; nothing changed."
+                    continue
+                notice = change_ports(action)["message"]
+            elif action in ("open", "close"):
+                _clear()
+                number = int(answer)
+                print("\n".join(_box(
+                    f"{number}. {PORTS_OPTIONS[number - 1][2].upper()}",
+                    [PORTS_NOTE], _term_width())))
+                notice = change_ports(
+                    action, _ask("port (1-65535)"))["message"]
+            else:
+                notice = change_ports(action)["message"]
+        except (ManageError, ValueError, OSError,
+                subprocess.CalledProcessError) as exc:
+            notice = f"✗ {exc}"
+        except KeyboardInterrupt:
+            print()
+            notice = "Cancelled; nothing changed."
 
 
-def _system_info_box(state, width=None, info=None):
+def _terminal_system_lines(state, width=None):
     width = width or _term_width()
-    info = system_information(state) if info is None else info
-    installed, accounts = info["installed"], info["accounts"]
-    redirect = info["hopping_redirect"]
-    rows = [_accent("SERVER")]
-    rows += _detail_rows([
-        ("Domain", info["domain"]),
-        ("IPv4", server_ipv4() or "unknown"),
-        ("Script", f"{DISPLAY_NAME} {version_badge(installed)}"
-                   f" · {info['edition']}"
-                   + (f" · installed {installed['installed_at']}"
-                      if installed.get("installed_at") else "")),
-        ("OS", info["os"]),
-        ("Kernel", f"{info['kernel']} · {info['machine']}"),
-    ], width)
-    if installed.get("note"):
-        rows += _wrapped_rows("⚠ " + installed["note"], width, 0, _warn)
-    if installed.get("installer_sha256"):
-        rows += _detail_rows(
-            [("Installer", installed["installer_sha256"])], width)
-    rows += [None, _accent("RESOURCES")]
-    memory = info["memory"]
-    rows += _detail_rows([
-        ("CPU", f"{info['cpu_model']} ×{info['cpu_count'] or 1}"),
-        ("RAM", f"{format_bytes(memory['total'])} total · "
-                f"{format_bytes(memory['available'])} available · "
-                f"swap {format_bytes(memory['swap'])}"
-                if memory else "unknown"),
-        ("Disk /", f"{format_bytes(info['disk']['used'])} used of "
-                   f"{format_bytes(info['disk']['total'])} · "
-                   f"{format_bytes(info['disk']['free'])} free"),
-        ("Uptime", info["uptime"]),
-        ("Load", ", ".join(f"{n:.2f}" for n in info["load"])),
-    ], width)
-    rows += [None, _accent("ACCOUNTS")]
-    rows += _detail_rows([
-        ("SSH", str(accounts["ssh"])),
-        ("Xray", f"{accounts['xray']}  (VMess {accounts['vmess']} · "
-                 f"VLESS {accounts['vless']} · Trojan "
-                 f"{accounts['trojan']} · Shadowsocks "
-                 f"{accounts['shadowsocks']})"),
-        ("Hysteria2", str(accounts["hysteria"])),
-        ("Disabled", str(accounts["disabled"])),
-    ], width)
-    rows += [None, _accent("NETWORK")]
-    rows += _detail_rows([
-        ("TCP up", ", ".join(str(p) for p in info["tcp_listening"])
-                   or "none"),
-        ("UDP up", ", ".join(str(p) for p in info["udp_listening"])
-                   or "none"),
-        ("Hysteria2", f"unit {info['hysteria_unit']} · UDP 443 "
-                      + ("listening" if info["udp443_listening"]
-                         else "not listening")),
-        ("UDP 53 mux", info["udp53_unit"]),
-        ("DNSTT", info["dnstt_unit"]
-                  + (f" for {info['dnstt_domain']}"
-                     if info["dnstt_domain"] else "")),
-        ("Hopping", "20000-30000 → 443 · "
-                    + ("redirect present" if redirect
-                       else "not checked" if redirect is None
-                       else "redirect MISSING")),
-    ], width)
-    if info["tcp_missing"]:
-        rows += _wrapped_rows(
-            "⚠ TCP expected but not listening: "
-            + ", ".join(str(p) for p in info["tcp_missing"]),
-            width, 0, _warn)
-    return _box(_tool_box_title("system-information"), rows, width)
+    try:
+        d = system_info_data(state)
+    except Exception as exc:
+        return _box("4. SYSTEM INFORMATION",
+                    [_warn("Could not read system information"), str(exc)],
+                    width)
+    marker = d["marker"]
+    server = [_kv("Domain", d["domain"], 13),
+              _kv("Script", f"{BRAND} {DISPLAY_NAME} "
+                            f"{version_badge(marker)}", 13)]
+    if marker.get("installed_at"):
+        server.append(_kv("Installed", marker["installed_at"], 13))
+    if not marker.get("known"):
+        server.append(_warn(marker.get("error") or "version unknown"))
+    server += [_kv("OS", d["os"], 13), _kv("Kernel", d["kernel"], 13),
+               _kv("Arch", d["arch"], 13)]
+    ram_used = d["ram_total"] - d["ram_available"]
+    resources = [
+        _kv("CPU", f"{d['cpu']} ×{d['cpu_count']}", 13),
+        _kv("RAM", f"{format_bytes(ram_used)} / "
+                   f"{format_bytes(d['ram_total'])} · "
+                   f"{format_bytes(d['ram_available'])} available", 13),
+        _kv("Disk /", f"{format_bytes(d['disk_used'])} / "
+                      f"{format_bytes(d['disk_total'])} "
+                      f"({format_bytes(d['disk_free'])} free)", 13),
+        _kv("Uptime", d["uptime"], 13),
+        _kv("Load", " · ".join(f"{n:.2f}" for n in d["load"]), 13)]
+    if d["swap_total"]:
+        resources.insert(2, _kv("Swap", format_bytes(d["swap_total"]), 13))
+    accounts = [_kv("SSH", d["accounts"]["ssh"], 13),
+                _kv("Xray", d["accounts"]["xray"], 13),
+                _kv("Hysteria2", d["accounts"]["hysteria"], 13),
+                _kv("Disabled", d["accounts"]["disabled"], 13)]
+    network = [_kv("TCP up", " ".join(str(p) for p in d["tcp_listening"])
+                   or "none", 13)]
+    if d["tcp_missing"]:
+        network.append(_bad("TCP missing  ")
+                       + " ".join(str(p) for p in d["tcp_missing"]))
+    network += [
+        _kv("UDP up", " ".join(str(p) for p in d["udp_listening"]) or "none",
+            13),
+        _kv("Hysteria2", f"{d['hysteria_unit']} · mux {d['udp53_unit']}", 13),
+        _kv("DNSTT", d["dnstt_unit"]
+            + (f" · {d['dnstt_domain']}" if d["dnstt_domain"] else ""), 13),
+        _kv("Hopping", "redirect present" if d["hopping"]
+            else "not checked" if d["hopping"] is None
+            else "redirect MISSING", 13),
+        _kv("Certificate", "unknown" if d["cert_days"] is None
+            else f"{d['cert_days']} day(s) left" if d["cert_days"] >= 0
+            else "EXPIRED", 13),
+        _kv("Web panel", d["web_panel"]["url"], 13),
+        _kv("Panel", f"{d['web_panel']['unit']} · "
+                     + ("listening" if d["web_panel"]["listening"]
+                        else "not listening")
+            if d["web_panel"]["configured"]
+            else "awaiting first-visit setup", 13)]
+    return (_box("4. SYSTEM INFORMATION", server, width)
+            + _box("RESOURCES", resources, width)
+            + _box("ACCOUNTS", accounts, width)
+            + _box("NETWORK", network, width))
 
 
-def _bandwidth_box(width=None, status=None):
+def _terminal_bandwidth_lines(width=None):
     width = width or _term_width()
-    status = bandwidth_status() if status is None else status
+    try:
+        d = bandwidth_data()
+    except Exception as exc:
+        return _box("5. BANDWIDTH", [_warn("Could not read bandwidth"),
+                                     str(exc)], width)
     rows = []
-    if status["totals"]:
-        today_down, today_up, month_down, month_up = status["totals"]
-        rows += _detail_rows([
-            ("Today", f"↓ {format_bytes(today_down)}  ·  "
-                      f"↑ {format_bytes(today_up)}"),
-            ("Month", f"↓ {format_bytes(month_down)}  ·  "
-                      f"↑ {format_bytes(month_up)}"),
-        ], width)
-    if status["source"] == "empty":
-        rows += _wrapped_rows(
-            "⚠ vnstat has no data yet; it needs a little time on a "
-            "fresh server.", width, 0, _warn)
-    elif status["source"] == "counters":
-        if rows:
-            rows.append(None)
-        rows.append(_accent("INTERFACE COUNTERS SINCE BOOT"))
-        rows += _detail_rows(
-            [(iface["name"],
-              f"↓ {format_bytes(iface['received'])}  ·  "
-              f"↑ {format_bytes(iface['sent'])}")
-             for iface in status["interfaces"]]
-            or [("Interfaces", "none found")], width)
-        rows += _wrapped_rows("vnstat is not available, so there are "
-                              "no daily or monthly totals.",
-                              width, 0, _dim)
-    elif status["detail"]:
-        if rows:
-            rows.append(None)
-        rows.append(_accent("VNSTAT DETAIL"))
-        # vnstat's own table, plain so the box wraps it on a phone
-        # rather than clipping coloured text.
-        rows += [line.rstrip() for line in status["detail"].splitlines()]
-    return _box(_tool_box_title("bandwidth"),
-                rows or [_dim("No bandwidth data.")], width)
+    if d["totals"]:
+        t = d["totals"]
+        rows += [_accent("TODAY"),
+                 f"↓ {_head(format_bytes(t['today_down']))} down   "
+                 f"↑ {_head(format_bytes(t['today_up']))} up",
+                 None, _accent("THIS MONTH"),
+                 f"↓ {_head(format_bytes(t['month_down']))} down   "
+                 f"↑ {_head(format_bytes(t['month_up']))} up"]
+    else:
+        rows.append(_warn("No vnstat totals yet — it needs a little time "
+                          "on a fresh server."))
+    if d["interfaces"]:
+        rows += [None, _accent("INTERFACES SINCE BOOT")]
+        rows += [f"{i['name']:<12} ↓ {format_bytes(i['received'])}   "
+                 f"↑ {format_bytes(i['sent'])}" for i in d["interfaces"]]
+    if d["detail"]:
+        rows += [None, _dim("VNSTAT DETAIL (TRUNCATED)")]
+        rows += d["detail"].splitlines()[:20]
+    return _box("5. BANDWIDTH", rows, width)
 
 
-def _tool_intro_box(tool_id, width=None, context=()):
-    """A styled heading for a tool whose work then runs live."""
+def _system_heading(tool_id, detail=True, width=None):
     width = width or _term_width()
-    rows = list(context)
-    detail = SYSTEM_TOOL_DETAILS.get(tool_id)
-    if detail:
-        if rows:
-            rows.append(None)
-        rows += _wrapped_rows(detail, width)
-    return _box(_tool_box_title(tool_id), rows or [_dim("Running…")],
-                width)
+    number, _tid, label, hint, _kind = system_tool(tool_id)
+    rows = []
+    if detail and SYSTEM_TOOL_DETAILS.get(tool_id):
+        rows.append(SYSTEM_TOOL_DETAILS[tool_id])
+    elif hint:
+        rows.append(_dim(hint))
+    print("\n".join(_box(f"{number}. {label.upper()}", rows or [""],
+                         width)))
 
 
-def _speed_limit_box(state, width=None, status=None):
+def _system_input(prompt):
+    """One key/number, or None for Ctrl-C. EOF leaves the menu."""
+    try:
+        return input(f"\n  {_accent('›')} {prompt}: ").strip()
+    except KeyboardInterrupt:
+        print()
+        return None
+
+
+def _system_result_nav():
+    while True:
+        answer = _system_input("Enter/0 Back · M Main menu")
+        if answer is None or answer in ("", "0"):
+            return "back"
+        if answer.lower() == "m":
+            return "main"
+        print(_warn(f"  {answer!r} is not Enter, 0 or M"))
+
+
+def _run_system_action(fn):
+    _clear()
+    try:
+        result = fn()
+        if result in ("back", "main"):
+            return result   # a submenu (Ports) did its own navigation
+    except (ManageError, ValueError, OSError,
+            subprocess.CalledProcessError) as exc:
+        print("\n".join(_box("THAT DID NOT WORK",
+                             [f"{_bad('✗')} {exc}"], _term_width())))
+    except KeyboardInterrupt:
+        print(_warn("\n  cancelled"))
+    return _system_result_nav()
+
+
+def _terminal_job_lines(record, width=None):
     width = width or _term_width()
-    status = speed_limit_status(state) if status is None else status
-    rows = _detail_rows([
-        ("Status", f"{'●' if status['mbps'] else '○'} "
-                   + (f"{status['mbps']} Mbit/s each way"
-                      if status["mbps"] else "no limit")),
-        ("Interface", status["interface"] or "unknown"),
-    ], width)
-    rows += [None] + _wrapped_rows(SYSTEM_TOOL_DETAILS["speed-limit"],
-                                   width, 0, _dim)
-    detail = [line for text in status["tc"] for line in text.splitlines()
-              if line.strip()]
-    if detail:
-        rows += [None, _accent("TC DETAIL")]
-        rows += [line.rstrip() for line in detail[:12]]
-        if len(detail) > 12:
-            rows.append(_dim("…truncated"))
-    return _box(_tool_box_title("speed-limit"), rows, width)
-
-
-def _autokill_box(width=None, status=None):
-    width = width or _term_width()
-    status = autokill_status() if status is None else status
-    rows = _detail_rows([
-        ("Timer", status["unit"]),
-        ("Enabled", status["enabled"] or "not checked"),
-        ("Active", status["active"] or "not checked"),
-    ], width)
-    rows += [None] + _wrapped_rows("⚠ " + AUTOKILL_NOTE, width, 0, _warn)
-    if status["timers"]:
-        rows += [None, _accent("SYSTEMD DETAIL")]
-        lines = status["timers"].splitlines()
-        rows += [line.rstrip() for line in lines[:8]]
-        if len(lines) > 8:
-            rows.append(_dim("…truncated"))
-    return _box(_tool_box_title("autokill-multi-login"), rows, width)
-
-
-def _quic_box(state, width=None):
-    width = width or _term_width()
-    on = bool(state.get("block_quic"))
-    rows = _detail_rows([
-        ("Status", f"{'● ON' if on else '○ OFF'} · Xray UDP 443")], width)
-    rows += [None] + _wrapped_rows(QUIC_NOTE, width, 0, _dim)
-    return _box(_tool_box_title("quic-block"), rows, width)
-
-
-def _slowdns_box(state, width=None, status=None):
-    width = width or _term_width()
-    status = slowdns_status(state) if status is None else status
-    rows = _detail_rows([
-        ("Setup script", ("present" if status["script_present"]
-                          else "absent") + f" · {status['script_path']}"),
-        ("UDP 53", "listening" if status["udp53_listening"]
-                   else "not listening"),
-        ("Setup", "possible" if status["setup_possible"]
-                  else "not possible here"),
-    ], width)
-    if status["units"]:
-        rows += [None, _accent("UNITS")]
-        rows += [f"{_system_mark('green' if value == 'active' else 'off')} "
-                 f"{unit} {_dim('· ' + str(value))}"
-                 for unit, value in status["units"].items()]
-    if status["refusal"]:
-        rows += [None] + _wrapped_rows("⚠ " + status["refusal"],
-                                       width, 0, _warn)
-    rows += [None] + _wrapped_rows(status["note"], width, 0, _dim)
-    return _box(_tool_box_title("slowdns"), rows, width)
-
-
-def _job_box(record, width=None):
-    width = width or _term_width()
-    marks = {"running": "amber", "done": "green", "failed": "red",
-             "interrupted": "amber"}
-    rows = _detail_rows([
-        ("Job", record.get("label") or record.get("tool") or "unknown"),
-        ("State", ("● " if marks.get(record.get("state")) else "○ ")
-                  + f"{record.get('state')} · {record.get('elapsed', 0)}s"),
-        ("Started", time.strftime(
-            "%Y-%m-%d %H:%M:%S",
-            time.localtime(float(record.get("created") or 0)))
-         if record.get("created") else "unknown"),
-    ], width)
+    rows = [_kv("Job", record.get("label", ""), 10),
+            _kv("State", record.get("state", ""), 10),
+            _kv("Elapsed", f"{record.get('elapsed', 0)}s", 10)]
     if record.get("error"):
-        rows += [None] + _wrapped_rows("⚠ " + str(record["error"]),
-                                       width, 0, _warn)
-    tail = (record.get("log_tail") or "").strip().splitlines()
-    if tail:
-        rows += [None, _accent("LOG TAIL"
-                               + (" · TRUNCATED" if len(tail) > 30 else ""))]
-        rows += [line.rstrip() for line in tail[-30:]]
+        rows += [None, _warn("ERROR"), str(record["error"])]
+    if record.get("log_tail"):
+        rows += [None, _dim("LOG (TAIL, TRUNCATED)")]
+        rows += str(record["log_tail"])[-2600:].splitlines()[-30:]
     return _box("JOB STATUS / RESULT", rows, width)
 
 
-def _update_status_box(status, width=None):
-    width = width or _term_width()
-    installed = status["installed"]
-    pairs = [("Installed", f"{EDITION} {_version_label(installed)}"
-              + (f" · {installed['installed_at']}"
-                 if installed.get("installed_at") else ""))]
-    if status["latest"]:
-        pairs.append(("Latest", f"v{status['latest']['version']} · "
-                                f"{status['latest']['released']}"))
-    rows = _detail_rows(pairs, width)
-    rows += [None] + _wrapped_rows(status["message"], width)
-    return _box(_tool_box_title("update-script"), rows, width)
-
-
-def _download_box(info, width=None):
-    width = width or _term_width()
-    rows = _detail_rows([
-        ("Verified", f"{info['edition']} v{info['version']} "
-                     f"({info['action']})"),
-        ("Source", info["url"]),
-        ("Size", f"{info['bytes']} bytes"),
-        ("SHA-256", info["sha256"]),
-        ("Saved", info["path"]),
-    ], width)
-    rows += [None] + _wrapped_rows(
-        "Nothing has run. A backup is taken first; accounts and "
-        "settings are kept and most services restart.", width, 0, _dim)
-    return _box(_tool_box_title("update-script"), rows, width)
-
-
-def _confirm_release(state, info, word):
-    print("\n".join(_download_box(info)))
-    if _ask(f"type {word} to install that exact file") != word:
-        print("  cancelled; the download was not run")
-        return False
-    run_update(state, info["sha256"])
-    return True
-
-
-def _check_update_prompt(state):
-    status = update_status(state)
-    print("\n".join(_update_status_box(status)))
-    manifest = {"edition": EDITION, "versions": status["versions"]}
-    if status["update"] is not None:
-        info = download_release(status["update"]["version"], "update",
-                                state, manifest)
-        return _confirm_release(state, info, "RUN")
-    if status["status"] == "modified":
-        info = download_release(status["repair"]["version"], "repair",
-                                state, manifest)
-        return _confirm_release(state, info, "RUN")
-    if status["status"] == "latest":
-        print("  Repair / reinstall below can reinstall this same "
-              "release.")
-    return False
-
-
-def _repair_prompt(state):
-    status = update_status(state)
-    print("\n".join(_update_status_box(status)))
-    if status["repair"] is None:
-        print("  There is no released version of this install to "
-              "repair to.")
-        return False
-    info = download_release(
-        status["repair"]["version"], "repair", state,
-        {"edition": EDITION, "versions": status["versions"]})
-    return _confirm_release(state, info, "RUN")
-
-
-def _rollback_prompt(state):
-    status = update_status(state)
-    print("\n".join(_update_status_box(status)))
-    print("\n".join(_box(
-        "ROLLBACK", _wrapped_rows("⚠ " + ROLLBACK_WARNING,
-                                  _term_width(), 0, _warn),
-        _term_width())))
-    if status["status"] == "unknown":
-        print("  The installed version is unknown, so these are the "
-              "releases below the latest; be sure one is really older "
-              "than what is on the box.")
-    if not status["previous"]:
-        print("  No previous released versions to roll back to.")
-        return False
-    width = _term_width()
-    print("\n".join(_box("PREVIOUS VERSIONS", [
-        _system_cell(number, f"v{entry['version']}",
-                     entry["released"] if entry["compatible"]
-                     else entry["released"]
-                     + " · state version too old", width - 4)
-        for number, entry in enumerate(status["previous"], 1)], width)))
-    choice = _ask("number or version to roll back to (0 = back)", "0")
-    if choice in ("", "0"):
-        print("  cancelled")
-        return False
-    target = (status["previous"][int(choice) - 1]["version"]
-              if choice.isdigit()
-              and 1 <= int(choice) <= len(status["previous"]) else choice)
-    info = download_release(
-        target, "rollback", state,
-        {"edition": EDITION, "versions": status["versions"]})
-    return _confirm_release(state, info, "ROLLBACK")
-
-
-def _update_menu(state):
-    """Option 18. Returns 'back' (to its exact group page) or 'main'."""
-    entries = [
-        ("Check for update", "released versions",
-         lambda: _check_update_prompt(state)),
-        ("Previous versions / Rollback", "older release",
-         lambda: _rollback_prompt(state)),
-        ("Repair / reinstall", "this version, exactly",
-         lambda: _repair_prompt(state)),
-    ]
-    while True:
-        _clear()
-        width = _term_width()
-        installed = installed_version()
-        print("\n".join(_mini_header(
-            state, "UPDATE SCRIPT", width,
-            note=f"installed {_version_label(installed)} · {EDITION}")))
-        rows = [_system_cell(number, label, hint, width - 4)
-                for number, (label, hint, _fn) in enumerate(entries, 1)]
-        rows.append(None)
-        rows += _nav_rows([(("0", "Back"), ("M", "Main menu"))], width)
-        print("\n".join(_box(_tool_box_title("update-script"), rows,
-                             width)))
-        choice = _system_choose(
-            {1, 2, 3}, {"0": "back", "b": "back", "m": "main"},
-            "1-3 · 0 Back · M Main menu")
-        if choice in ("back", "main"):
-            return choice
-        if _run_system_action(entries[choice - 1][2]) == "main":
-            return "main"
-
-
 def _system_menu(state):
-    """The short group index, one page per SYSTEM_TOOL_GROUPS group.
-
-    Original option numbers throughout; P/N wrap between pages, 0 is
-    Back (the index from a page, the exact page from a result), M is
-    the main menu from anywhere. The backends are the ones this menu
-    always ran, direct and live -- only the presentation changed."""
-    def show(lines):
-        print("\n".join(lines))
-
-    def intro(tool_id, context=()):
-        show(_tool_intro_box(tool_id, context=list(context)))
-
-    def domain_context():
-        return _detail_rows([("Domain", state["domain"])], _term_width())
-
-    def tls_prompt(tool_id, fn):
+    def headed(tool_id, fn, detail=True):
         def run():
-            days = _cert_days()
-            intro(tool_id, _detail_rows([
-                ("Domain", state["domain"]),
-                ("Certificate", "unknown" if days is None
-                 else f"{days} day(s) left")], _term_width()))
-            fn(state)
+            _system_heading(tool_id, detail)
+            return fn()
         return run
 
-    def change_domain_prompt():
-        intro("change-domain", domain_context())
-        change_domain(state, _ask("new domain"))
-
-    def cloudflare_prompt():
-        intro("cloudflare-dns", _detail_rows(
-            [("Record", f"{state['domain']} A · DNS only")],
-            _term_width()))
-        cloudflare_dns(state)
-
     def speed_prompt():
-        show(_speed_limit_box(state))
+        _system_heading("speed-limit")
+        d = speed_limit_data(state)
+        print("\n".join(_box("CURRENT", [
+            _kv("Stored", f"{d['stored_mbps']} Mbit/s each way"
+                if d["stored_mbps"] else "none", 12),
+            _kv("Interface", d["interface"] or "unknown", 12)],
+            _term_width())))
         action = _ask("set/clear/status", "status").lower()
-        if action == "status":
-            return          # the box above is the status
-        limit_speed(state, action,
-                    _ask_float("Mbit/s", 0) if action == "set" else None)
+        if action != "status":
+            limit_speed(state, action,
+                        _ask_float("Mbit/s", 0) if action == "set" else None)
 
     def autokill_prompt():
-        show(_autokill_box())
+        _system_heading("autokill-multi-login")
+        d = autokill_data()
+        rows = [_warn(d["error"])] if d["error"] else [
+            _kv("Timer", d["unit"], 12),
+            _kv("Enabled", d["enabled"] or "unknown", 12),
+            _kv("Active", d["active"] or "unknown", 12)]
+        print("\n".join(_box("CURRENT", rows, _term_width())))
         action = _ask("enable/disable/status", "status").lower()
         if action != "status":
-            autokill_settings(action)   # a typo dies in the backend
+            autokill_settings(action)
 
     def slowdns_prompt():
-        show(_slowdns_box(state))
-        if _ask("setup/status", "status").lower() == "setup":
+        _system_heading("slowdns", detail=False)
+        d = slowdns_status(state)
+        rows = [_kv("UDP 53", "listening" if d["udp53_listening"]
+                    else "not listening", 14),
+                _kv("Setup script", "present" if d["script_present"]
+                    else "absent", 14),
+                _kv("Path", d["script_path"], 14)]
+        rows += [f"{_dot('green' if v == 'active' else 'red' if v == 'failed' else None)} {u} — {v}"
+                 for u, v in d["units"].items()]
+        rows += [None, d["note"]]
+        if d["refusal"]:
+            rows += [None, _warn("SETUP REFUSED"), d["refusal"]]
+        print("\n".join(_box("CURRENT", rows, _term_width())))
+        if d["setup_possible"] \
+                and _ask("setup/status", "status").lower() == "setup":
             slowdns(state, "setup")
 
     def uninstall_prompt():
-        width = _term_width()
-        show(_box(_tool_box_title("uninstall"),
-                  _wrapped_rows("⚠ " + SYSTEM_TOOL_DETAILS["uninstall"],
-                                width, 0, _warn)
-                  + [None]
-                  + _detail_rows([("Log", UNINSTALL_LOG_PATH)], width),
-                  width))
+        _system_heading("uninstall")
         if _ask("type DELETE to go ahead") == "DELETE":
             uninstall(state, yes=True)
             raise SystemExit(0)
         print("  cancelled")
 
     def quic_prompt():
-        show(_quic_box(state))
+        _system_heading("quic-block", detail=False)
         on = bool(state.get("block_quic"))
-        print(f"  [1] ● ON{'  (current)' if on else ''}")
-        print(f"  [2] ○ OFF{'' if on else '  (current)'}")
+        print("\n".join(_box("CURRENT", [
+            f"{_dot('green' if on else 'red')} "
+            f"{_head('ON' if on else 'OFF')} · Xray UDP 443",
+            None, QUIC_NOTE], _term_width())))
+        print(f"  [1] ON{'  (current)' if on else ''}")
+        print(f"  [2] OFF{'' if on else '  (current)'}")
         print("  [0] Back")
         choice = _ask("choose 1/2/0", "0").lower()
         action = {"1": "enable", "on": "enable", "enable": "enable",
@@ -12112,98 +12128,94 @@ def _system_menu(state):
         elif choice not in ("0", "status", "back"):
             print("  cancelled — choose 1 for ON or 2 for OFF")
 
-    def live(tool_id, fn):
+    def tls(tool_id, fn):
         def run():
-            intro(tool_id)
-            fn()
+            _system_heading(tool_id)
+            days = _cert_days()
+            print("\n".join(_box("CURRENT", [
+                _kv("Domain", state["domain"], 14),
+                _kv("Certificate", "unknown" if days is None
+                    else "EXPIRED" if days < 0
+                    else f"{days} day(s) left", 14)], _term_width())))
+            return fn(state)
         return run
 
     functions = {
-        "service-status": lambda: show(_service_status_box(state)),
-        "restart-services": live("restart-services", restart_services),
-        "ports": lambda: _ports_menu(state),
-        "system-information": lambda: show(_system_info_box(state)),
-        "bandwidth": lambda: show(_bandwidth_box()),
+        "service-status": lambda: print("\n".join(
+            _terminal_service_lines(state))),
+        "restart-services": headed("restart-services", restart_services),
+        "ports": _ports_menu,
+        "system-information": lambda: print("\n".join(
+            _terminal_system_lines(state))),
+        "bandwidth": lambda: print("\n".join(_terminal_bandwidth_lines())),
         "speedtest": lambda: speedtest(),
         "speedtest-history": lambda: show_speedtest_history(),
-        "change-domain": change_domain_prompt,
-        "fix-tls-certificate": tls_prompt("fix-tls-certificate", fix_cert),
-        "renew-tls-certificate": tls_prompt("renew-tls-certificate",
-                                            cert_renew),
-        "cloudflare-dns": cloudflare_prompt,
-        "clear-cache": live("clear-cache", clear_cache),
-        "clear-logs": live("clear-logs", clear_logs),
+        "change-domain": headed(
+            "change-domain",
+            lambda: change_domain(state, _ask("new domain"))),
+        "fix-tls-certificate": tls("fix-tls-certificate", fix_cert),
+        "renew-tls-certificate": tls("renew-tls-certificate", cert_renew),
+        "cloudflare-dns": headed("cloudflare-dns",
+                                 lambda: cloudflare_dns(state)),
+        "clear-cache": headed("clear-cache", clear_cache),
+        "clear-logs": headed("clear-logs", clear_logs),
         "speed-limit": speed_prompt,
         "autokill-multi-login": autokill_prompt,
         "quic-block": quic_prompt,
         "slowdns": slowdns_prompt,
-        "update-script": lambda: _update_menu(state),
+        "update-script": headed("update-script",
+                                lambda: update_menu(state), detail=False),
         "uninstall": uninstall_prompt,
     }
-    # The registry decides what exists; a tool without a terminal
-    # function is a programming error, said at once, not a dead row.
-    missing = [tid for tid, _label, _hint, _kind in SYSTEM_TOOLS
-               if tid not in functions]
-    if missing:
-        die("no terminal function for " + ", ".join(missing))
+    # Registry order is the contract; a missing function is a loud bug.
+    assert set(functions) == {tid for tid, *_r in SYSTEM_TOOLS}
 
-    def group_page(page):
-        """One page, until Back to the index or M to the main menu."""
+    def group_menu(index):
+        notice = ""
         while True:
-            group = system_group(page)
             _clear()
-            width = _term_width()
-            print("\n".join(_mini_header(
-                state, "SYSTEM & TOOLS", width,
-                note=f"options {group['first']}–{group['last']} · "
-                     f"page {group['page']}/{group['pages']}")))
-            print("\n".join(_system_group_box(group, width)))
-            choice = _system_choose(
-                {number for number, *_rest in group["tools"]},
-                {"p": "previous", "n": "next", "0": "back",
-                 "b": "back", "m": "main"},
-                f"{group['first']}-{group['last']} · P/N · 0 Back · "
-                f"M Main menu")
-            if choice in ("back", "main"):
-                return choice
-            if choice == "previous":
-                page = system_group(group["page"] - 1)["page"]
-                continue
-            if choice == "next":
-                page = system_group(group["page"] + 1)["page"]
-                continue
-            tool_id = SYSTEM_TOOLS[choice - 1][0]
-            if _run_system_action(
-                    functions[tool_id],
-                    own_nav=tool_id in ("update-script",
-                                        "ports")) == "main":
+            print("\n".join(_system_group_lines(state, index,
+                                                notice=notice)))
+            notice = ""
+            _i, _gid, _label, _icon, first, last = system_tool_group(index)
+            answer = _system_input(
+                f"Select {first}–{last} · P Previous · N Next · "
+                f"0 Back · M Main menu")
+            if answer is None or answer == "0":
+                return "index"
+            key = answer.lower()
+            if key == "m":
                 return "main"
-            # Back from a result is this exact page, by construction.
+            if key == "p":
+                index = (index - 2) % 4 + 1
+            elif key == "n":
+                index = index % 4 + 1
+            elif answer.isdigit() and first <= int(answer) <= last:
+                tool_id = SYSTEM_TOOLS[int(answer) - 1][0]
+                if _run_system_action(functions[tool_id]) == "main":
+                    return "main"
+            else:
+                notice = (f"{answer!r} is not on this page — pick "
+                          f"{first}–{last}, P, N, 0 or M")
 
+    notice = ""
     while True:
         _clear()
-        width = _term_width()
-        print("\n".join(_mini_header(
-            state, "SYSTEM & TOOLS", width,
-            note="19 options · 4 groups")))
-        job = latest_system_job()
-        print("\n".join(_system_index_box(width, job)))
-        keys = {"0": "main", "b": "main", "m": "main"}
-        if job:
-            keys["j"] = "job"
-        choice = _system_choose(
-            {group["page"] for group in system_groups()}, keys,
-            "1-4" + (" · J Job" if job else "") + " · 0/M Main menu")
-        if choice == "main":
+        print("\n".join(_system_index_lines(state, notice=notice)))
+        notice = ""
+        answer = _system_input("Select 1–4 · J Job · 0/M Main menu")
+        if answer is None or answer == "0" or answer.lower() == "m":
             return
-        if choice == "job":
-            def show_job(job_id=job["id"]):
-                show(_job_box(system_job(job_id)))
-            if _run_system_action(show_job) == "main":
+        if answer.isdigit() and 1 <= int(answer) <= 4:
+            if group_menu(int(answer)) == "main":
                 return
-            continue
-        if group_page(choice) == "main":
-            return
+        elif answer.lower() == "j" and latest_system_job():
+            job = latest_system_job()
+            if _run_system_action(lambda: print("\n".join(
+                    _terminal_job_lines(system_job(job["id"]))))) == "main":
+                return
+        else:
+            notice = f"{answer!r} is not on this page — pick 1–4, J, 0 or M"
 
 
 def _backup_menu(state):
@@ -12313,7 +12325,7 @@ def _banner_menu(state):
         ("View banner", "what SSH apps see",
          lambda: banner_action("show")),
         ("Edit banner", "type a new one", edit),
-        ("Reset to default", "vps-autoscript · techclin",
+        ("Reset to default", "techclin",
          confirm("reset", "reset the banner")),
         ("Enable banner", "", lambda: banner_action("enable")),
         ("Disable banner", "keeps the text",
@@ -12323,6 +12335,29 @@ def _banner_menu(state):
     _submenu(state, "BANNER MESSAGE", entries,
              note="SSH connection message · "
                   + ("enabled" if enabled else "DISABLED"))
+
+
+def _web_panel_menu(state):
+    def clear():
+        if _ask("type YES to delete the panel credentials").upper() == "YES":
+            web_panel_control(state, "clear", yes=True)
+        else:
+            print("  cancelled")
+
+    entries = [
+        ("Status & URL", _web_panel_url(state),
+         lambda: web_panel_control(state, "status")),
+        ("Set / reset password", "yours, 10+ characters",
+         lambda: web_panel_control(state, "setup")),
+        ("Enable & start", "", lambda: web_panel_control(state, "start")),
+        ("Restart", "", lambda: web_panel_control(state, "restart")),
+        ("Disable & stop", "keeps the password",
+         lambda: web_panel_control(state, "stop")),
+        ("Clear credentials", "deletes the password", clear),
+    ]
+    _submenu(state, "WEB PANEL", entries,
+             note=(_web_panel_url(state) if _web_panel_configured()
+                   else "awaiting setup · Status shows the code"))
 
 
 def interactive(state):
@@ -12343,6 +12378,8 @@ def interactive(state):
         ("Telegram Bot", "panel", lambda: _telegram_menu(state)),
         ("Banner Message", "SSH welcome · rules",
          lambda: _banner_menu(state)),
+        ("Web Panel", f"HTTPS {WEB_PANEL_PORT}",
+         lambda: _web_panel_menu(state)),
         ("Auto Reboot", "6h · 12h · 24h · 30d",
          lambda: _auto_reboot_menu(state)),
     ]
@@ -12395,8 +12432,7 @@ def init_state(domain, force=False):
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        prog="menu", description=f"{BRAND} · {DISPLAY_NAME} account and "
-                    "service manager")
+        prog="menu", description=f"{BRAND} {DISPLAY_NAME} account and service manager")
     sub = parser.add_subparsers(dest="command")
 
     def limits(p, quota=True):
@@ -12461,13 +12497,14 @@ def build_parser():
     p.add_argument("action", nargs="?",
                    choices=("status", "open-all", "close-all", "open",
                             "close", "apply", "verify"),
-                   help="incoming TCP + UDP together; bare ports shows "
-                        "the setting and the port table. Outgoing "
-                        "always stays open")
+                   help="no action = the port table; status, open-all, "
+                        "close-all --yes, open N, close N (incoming "
+                        "TCP + UDP together), apply or verify the "
+                        "saved setting")
     p.add_argument("port", nargs="?",
-                   help="one port number, with open or close")
+                   help="one port number, for open or close")
     p.add_argument("--yes", action="store_true",
-                   help="confirm close-all")
+                   help="close-all without being asked again")
     p = sub.add_parser("dropbear-version")
     p.add_argument("action", nargs="?", default="status",
                    help="status (default), apply, latest, or a "
@@ -12519,12 +12556,12 @@ def build_parser():
     sub.add_parser("version")
     p = sub.add_parser("update"); p.add_argument("--yes", action="store_true")
     p.add_argument("--repair", action="store_true",
-                   help="reinstall the installed released version "
-                        "exactly, even when it is the latest")
+                   help="reinstall the exact released installer of the "
+                        "installed version, even when already latest")
     p = sub.add_parser("rollback")
     p.add_argument("version", nargs="?",
-                   help="released version to roll back to; "
-                        "without one, the previous versions are listed")
+                   help="a previous released version, e.g. 1.0.0 "
+                        "(omitted = list them)")
     p.add_argument("--yes", action="store_true")
     p = sub.add_parser("slowdns")
     p.add_argument("action", choices=("setup", "status"))
@@ -12556,6 +12593,14 @@ def build_parser():
     p.add_argument("action", nargs="?", default="show",
                    choices=("show", "set", "reset", "enable", "disable", "ensure"))
     p.add_argument("--file", help="banner text file for set (- = stdin)")
+    p = sub.add_parser("web-panel", aliases=["panel"])
+    p.add_argument("action", nargs="?", default="status",
+                   choices=("status", "setup", "start", "stop", "restart",
+                            "clear"),
+                   help="status (default), setup = set/reset the owner "
+                        "password, start, stop, restart, clear")
+    p.add_argument("--yes", action="store_true",
+                   help="clear without the typed-YES confirmation")
     p = sub.add_parser("uninstall"); p.add_argument("--yes", action="store_true")
     # Hidden in practice: the transient unit start_system_job launches.
     p = sub.add_parser("system-job")
@@ -12586,14 +12631,13 @@ def main(argv=None):
         # Independent of the account state; the installer ensures it.
         reboot_settings(args.action, args.time, args.interval)
         return 0
-    if args.command == "version":  # the marker alone; no state, no network
-        print_version()
-        return 0
     if args.command == "ports":
-        # Independent of the account state: the installer applies the
-        # saved setting before any state exists on a fresh box, and
-        # verifies it at the end.
-        ports_cli(args.action, args.port, args.yes)
+        # Independent of the account state; the installer applies and
+        # verifies this before any account state exists.
+        ports_command(args.action, args.port, args.yes)
+        return 0
+    if args.command == "version":  # the marker only, no state, no network
+        version_report()
         return 0
     if args.command == "dropbear-version":
         dropbear_version_cli(args.action, args.yes,
@@ -12606,6 +12650,7 @@ def main(argv=None):
                "xp": "expired", "tendang": "kick",
                "delete-expired": "prune", "addhost": "change-domain",
                "add-hy2": "add-hysteria",
+               "panel": "web-panel",
                }.get(args.command,
                                                      args.command)
     if command is None:
@@ -12696,7 +12741,7 @@ def main(argv=None):
     elif command == "cloudflare-dns":
         cloudflare_dns(state, args.domain, args.ip, args.proxied)
     elif command == "update":
-        update_script(state, args.yes, args.repair)
+        update_script(state, args.yes, repair=args.repair)
     elif command == "rollback":
         rollback_script(state, args.version, args.yes)
     elif command == "slowdns":
@@ -12718,6 +12763,8 @@ def main(argv=None):
                                                                args.path)
     elif command == "setup-telegram":
         setup_telegram(args.admins)
+    elif command == "web-panel":
+        web_panel_control(state, args.action, args.yes)
     elif command == "uninstall":
         uninstall(state, args.yes)
     return 0
