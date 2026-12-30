@@ -12360,6 +12360,81 @@ def _web_panel_menu(state):
                    else "awaiting setup · Status shows the code"))
 
 
+
+def main_updater_menu():
+    """Run the independent GitHub main updater; bootstrap it on first use."""
+    repo_url = "https://github.com/Err0r32k/vps-autoscript.git"
+    raw_url = ("https://raw.githubusercontent.com/"
+               "Err0r32k/vps-autoscript/main/update.sh")
+    candidates = [
+        os.environ.get("VPS_AUTOSCRIPT_REPO_DIR", ""),
+        "/root/vps-autoscript",
+        os.path.dirname(os.path.abspath(__file__)),
+    ]
+    repo = None
+    for candidate in candidates:
+        if (candidate and os.path.isdir(candidate)
+                and os.path.isdir(os.path.join(candidate, ".git"))):
+            try:
+                remote = subprocess.run(
+                    ["git", "-C", candidate, "remote", "get-url", "origin"],
+                    capture_output=True, text=True, check=True).stdout.strip()
+                if remote.rstrip("/") in (repo_url, repo_url[:-4]):
+                    repo = candidate
+                    break
+            except (OSError, subprocess.CalledProcessError):
+                pass
+    if repo is None:
+        print("Main updater: cannot find the project Git repository.")
+        print("Expected: /root/vps-autoscript (origin Err0r32k/vps-autoscript)")
+        _pause()
+        return
+
+    updater = os.path.join(repo, "update.sh")
+    if not os.path.isfile(updater):
+        print("Downloading the main updater from the official project repo...")
+        try:
+            request = urllib.request.Request(
+                raw_url, headers={"User-Agent": "insiteVpn-main-updater"})
+            with urllib.request.urlopen(request, timeout=30) as response:
+                payload = response.read(1024 * 1024 + 1)
+            if not payload or len(payload) > 1024 * 1024:
+                raise ValueError("invalid updater size")
+            text = payload.decode("utf-8")
+            if not text.startswith("#!/usr/bin/env bash"):
+                raise ValueError("unexpected updater format")
+            fd, temporary = tempfile.mkstemp(
+                prefix=".update.sh.", dir=repo)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                check = subprocess.run(
+                    ["bash", "-n", temporary], capture_output=True, text=True)
+                if check.returncode:
+                    raise ValueError(check.stderr.strip() or "bash syntax error")
+                os.chmod(temporary, 0o755)
+                os.replace(temporary, updater)
+            finally:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
+        except Exception as exc:
+            print(f"Could not download/validate updater: {exc}")
+            _pause()
+            return
+
+    print("insiteVpn Main Updater · Err0r32K · Powered by ArmX1337")
+    print("A backup is created before tracked project files are replaced.")
+    if _ask("Type UPDATE to continue", "").strip().upper() != "UPDATE":
+        print("Cancelled.")
+        return
+    result = subprocess.run(["bash", updater], cwd=repo)
+    if result.returncode:
+        print(f"Updater stopped with exit code {result.returncode}.")
+    _pause()
+
+
 def interactive(state):
     menus = [
         ("SSH", "22 · WS · SSL", lambda: _protocol_menu(state, "ssh")),
@@ -12378,6 +12453,8 @@ def interactive(state):
         ("Telegram Bot", "panel", lambda: _telegram_menu(state)),
         ("Banner Message", "SSH welcome · rules",
          lambda: _banner_menu(state)),
+        ("14 UPDATE", "GitHub · safe backup · main updater",
+         main_updater_menu),
         ("Web Panel", f"HTTPS {WEB_PANEL_PORT}",
          lambda: _web_panel_menu(state)),
         ("Auto Reboot", "6h · 12h · 24h · 30d",
