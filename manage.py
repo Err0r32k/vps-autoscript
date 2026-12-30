@@ -129,8 +129,8 @@ SLOWDNS_SETUP = os.environ.get(
 EDITION = "unified-vps-panel"
 # Display names only. EDITION, repo, state, service, file, unit and
 # environment names, and update/rollback logic, keep their old spelling.
-BRAND = "© TECHCLIN"
-DISPLAY_NAME = "UNIFIED VPS"
+BRAND = "insiteVpn · Err0r32K"
+DISPLAY_NAME = "Powered by ArmX1337"
 PROTOCOL_LINE = "Xray · SSH · Hysteria2 · DNSTT"
 STATE_VERSION = 2
 VERSION_FILE = os.environ.get("VPS_AUTOSCRIPT_VERSION_FILE",
