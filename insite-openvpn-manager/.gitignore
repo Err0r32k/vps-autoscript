@@ -1,0 +1,10 @@
+# Never commit server credentials, client profiles, certificates or private keys
+*.ovpn
+*.conf
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.mobileconfig
+.env
