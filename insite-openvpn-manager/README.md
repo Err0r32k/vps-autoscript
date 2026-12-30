@@ -11,7 +11,7 @@ sudo insite-vpn
 ## Safety
 - Keeps SSH TCP/22 untouched.
 - Creates timestamped backups before repair/reinstall actions.
-- `Repair All` only restarts detected OpenVPN systemd units after backup; it does not guess service names or rewrite configuration.
+- `Repair All` backs up first, then restarts only known, already-active VPS-AUTOSCRIPT/INSITE service units from an explicit allowlist. It never restarts `ssh.service` or `ssh.socket`, and does not rewrite configuration. Active VPN/proxy sessions may briefly disconnect.
 - `Reinstall OpenVPN` reinstalls the OpenVPN package through APT and preserves configuration as managed by dpkg.
 - `Reinstall All` is intentionally non-destructive until the exact installed service inventory and original installer revision are reviewed. It runs backup + diagnostics only.
 - Does not change PAM, firewall, AWS Security Groups, client credentials, certificates, DNS, routing, or custom Python proxy settings automatically.
