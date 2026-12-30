@@ -1951,22 +1951,29 @@ def _auth_shell(title, heading, sub, inner):
 
 
 def setup_page(session, error=""):
-    inner = f"""<p class="muted" style="margin:0 0 19px">First visit — there is
-no default password. Enter the one-time setup code shown at the end of the
-install (or in <code>menu</code> → <b>14 Web Panel</b>), then choose your
-own login. The code stops working the moment this succeeds.</p>
+    inner = f"""<p class="muted" style="margin:0 0 19px">Enter the one-time
+setup code shown by the installer or in <code>menu</code> → <b>14 Web Panel</b>.
+After verification, the next screen lets you configure the administrator.</p>
 {f'<div class="flash error">{icon("warn")}<div class="grow">{e(error)}</div></div>' if error else ''}
 <form method="post" action="/setup">{csrf_field(session)}
 {field('One-time setup code', 'setup_code', required=True, hint='XXXX-XXXX-XXXX · menu 14 shows it', attrs='autocomplete="one-time-code" autofocus autocapitalize="characters" spellcheck="false"')}
-{field('Username', 'username', required=True, attrs='autocomplete="username"')}
-{field('Password', 'password', kind='password', required=True, hint='10+ characters — this panel manages every account', attrs='autocomplete="new-password"')}
-{field('Confirm password', 'confirm_password', kind='password', required=True, attrs='autocomplete="new-password"')}
-<button class="btn primary">Create admin account</button></form>
-<p class="muted">Prefer the terminal? <code>menu web-panel setup</code>
-does the same thing.</p>"""
-    return _auth_shell("Create admin account", "Create admin account",
-                       "Claim this panel with your one-time setup code.",
+<button class="btn primary">Verify setup code</button></form>"""
+    return _auth_shell("Verify setup code", "Verify setup code",
+                       "One-time verification before admin configuration.",
                        inner)
+
+
+def admin_config_page(session, error=""):
+    inner = f"""{f'<div class="flash error">{icon("warn")}<div class="grow">{e(error)}</div></div>' if error else ''}
+<p class="muted" style="margin:0 0 19px">Setup code verified. Create the
+administrator username and password used for future sign-ins.</p>
+<form method="post" action="/admin-config">{csrf_field(session)}
+{field('Admin username', 'username', required=True, attrs='autocomplete="username" autofocus')}
+{field('Admin password', 'password', kind='password', required=True, hint='At least 10 characters', attrs='autocomplete="new-password"')}
+{field('Confirm admin password', 'confirm_password', kind='password', required=True, attrs='autocomplete="new-password"')}
+<button class="btn primary">Save admin configuration</button></form>"""
+    return _auth_shell("Admin configuration", "Configure administrator",
+                       "Create the account that protects your panel.", inner)
 
 
 def login_page(session, error=""):
@@ -4027,12 +4034,16 @@ class PanelHandler(BaseHTTPRequestHandler):
         try:
             if not is_configured():
                 ensure_setup_code()
-                if path != "/setup":
-                    return self.redirect("/setup")
                 extra = ()
                 if not session:
                     token, session = SESSIONS.create()
                     extra = (self.cookie_header(token),)
+                if path == "/admin-config" and session.get("setup_verified"):
+                    return self.send_html(admin_config_page(session), extra=extra)
+                if path != "/setup" and path != "/admin-config":
+                    return self.redirect("/setup")
+                if path == "/admin-config":
+                    return self.redirect("/setup")
                 return self.send_html(setup_page(session), extra=extra)
             if path == "/setup":
                 return self.redirect("/" if session and session.get("username")
@@ -4164,6 +4175,8 @@ class PanelHandler(BaseHTTPRequestHandler):
         try:
             if path == "/setup":
                 return self._setup(token, session, form)
+            if path == "/admin-config" and not is_configured():
+                return self._admin_config(token, session, form)
             if not is_configured():
                 return self.redirect("/setup")
             if path == "/login":
@@ -4193,7 +4206,7 @@ class PanelHandler(BaseHTTPRequestHandler):
                 session, "Too many wrong setup codes from this address. "
                          "Wait 15 minutes."), status=429)
         with _SETUP_LOCK:
-            if is_configured():      # someone finished setup meanwhile
+            if is_configured():
                 return self.redirect("/login")
             if not check_setup_code(form.get("setup_code") or ""):
                 blocked = SETUP_LIMITER.fail(ip)
@@ -4203,21 +4216,37 @@ class PanelHandler(BaseHTTPRequestHandler):
                              "Wrong setup code. Menu 14 on the server "
                              "shows the current one."),
                     status=429 if blocked else 401)
-            password = form.get("password") or ""
-            if password != (form.get("confirm_password") or ""):
-                return self.send_html(setup_page(
-                    session, "Passwords do not match."), status=400)
-            try:
-                username = set_credentials(form.get("username") or "",
-                                           password)
-            except ValueError as exc:
-                return self.send_html(setup_page(session, str(exc)),
-                                      status=400)
+            session["setup_verified"] = True
+            session["setup_verified_at"] = time.time()
         SETUP_LIMITER.succeed(ip)
-        SESSIONS.drop(token)              # no session fixation
+        return self.redirect("/admin-config")
+
+    def _admin_config(self, token, session, form):
+        if is_configured():
+            return self.redirect("/login")
+        verified_at = session.get("setup_verified_at")
+        if not session.get("setup_verified") or not verified_at:
+            return self.redirect("/setup")
+        if time.time() - verified_at > 10 * 60:
+            session.pop("setup_verified", None)
+            session.pop("setup_verified_at", None)
+            return self.send_html(setup_page(
+                session, "Verification expired. Enter the one-time code again."),
+                status=401)
+        password = form.get("password") or ""
+        if password != (form.get("confirm_password") or ""):
+            return self.send_html(admin_config_page(
+                session, "Passwords do not match."), status=400)
+        try:
+            username = set_credentials(form.get("username") or "", password)
+        except ValueError as exc:
+            return self.send_html(admin_config_page(session, str(exc)),
+                                  status=400)
+        session.pop("setup_verified", None)
+        session.pop("setup_verified_at", None)
+        SESSIONS.drop(token)
         new_token, _new = SESSIONS.create(username)
         return self.redirect("/", (self.cookie_header(new_token),))
-
 
     def _login(self, token, session, form):
         ip = self.client_address[0]
