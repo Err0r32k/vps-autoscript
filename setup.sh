@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# INSITE OpenVPN Manager — primary entrypoint for the complete VPS stack.
+# insiteVpn OpenVPN Manager — primary entrypoint for the complete VPS stack.
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,20 +15,20 @@ need_root() {
 
 install_manager() {
   [[ -s "$MANAGER_INSTALLER" ]] || {
-    echo "INSITE manager installer not found: $MANAGER_INSTALLER" >&2
+    echo "insiteVpn manager installer not found: $MANAGER_INSTALLER" >&2
     exit 1
   }
   bash "$MANAGER_INSTALLER"
   [[ -x /usr/local/bin/insite-vpn ]] || {
-    echo "INSITE Manager installation check failed: /usr/local/bin/insite-vpn is missing or not executable." >&2
+    echo "insiteVpn Manager installation check failed: /usr/local/bin/insite-vpn is missing or not executable." >&2
     exit 1
   }
   [[ -s /usr/local/lib/insite-openvpn-manager/manager.sh ]] || {
-    echo "INSITE Manager installation check failed: manager.sh is missing or empty." >&2
+    echo "insiteVpn Manager installation check failed: manager.sh is missing or empty." >&2
     exit 1
   }
 
-  # Integrate INSITE into the existing VPS-AUTOSCRIPT main menu.
+  # Integrate insiteVpn into the existing VPS-AUTOSCRIPT main menu.
   # Keep this patch idempotent and apply it after core installation,
   # so the core installer's pinned component checks remain intact.
   python3 - <<'PY'
@@ -45,29 +45,29 @@ candidates = [
 menu_path = next((os.path.realpath(p) for p in candidates
                   if p and os.path.isfile(os.path.realpath(p))), None)
 if not menu_path:
-    print("WARNING: core menu not found; INSITE installed, but option 16 was not added.")
+    print("WARNING: core menu not found; insiteVpn installed, but option 16 was not added.")
     sys.exit(0)
 
 with open(menu_path, encoding="utf-8") as f:
     source = f.read()
 
 helper = '''def _insite_manager_menu(state):
-    """Open INSITE Manager as a child menu, then return here on exit."""
+    """Open insiteVpn Manager as a child menu, then return here on exit."""
     executable = shutil.which("insite-vpn")
     if not executable:
-        print(_warn("\n  INSITE Manager is not installed."))
-        print(_dim("  Run the INSITE setup repair command to install it."))
+        print(_warn("\n  insiteVpn Manager is not installed."))
+        print(_dim("  Run the insiteVpn setup repair command to install it."))
         _pause()
         return
     try:
         subprocess.run([executable], check=False)
     except OSError as exc:
-        print(_bad(f"  Could not open INSITE Manager: {exc}"))
+        print(_bad(f"  Could not open insiteVpn Manager: {exc}"))
         _pause()
 
 
 '''
-if '("INSITE Manager", "repair · diagnose · status"' not in source:
+if '("insiteVpn Manager", "repair · diagnose · status"' not in source:
     anchor = "def interactive(state):\n    menus = ["
     if anchor not in source:
         raise SystemExit("ERROR: main menu anchor not found; refusing to modify menu.")
@@ -78,7 +78,7 @@ if '("INSITE Manager", "repair · diagnose · status"' not in source:
     ]'''
     new_row = '''        ("Auto Reboot", "6h · 12h · 24h · 30d",
          lambda: _auto_reboot_menu(state)),
-        ("INSITE Manager", "repair · diagnose · status",
+        ("insiteVpn Manager", "repair · diagnose · status",
          lambda: _insite_manager_menu(state)),
     ]'''
     if row not in source:
@@ -99,10 +99,10 @@ except Exception:
     except OSError:
         pass
     raise
-print("Main menu integration check: OK — option 16 INSITE Manager")
+print("Main menu integration check: OK — option 16 insiteVpn Manager")
 PY
 
-  echo "INSITE Manager installation check: OK"
+  echo "insiteVpn Manager installation check: OK"
 }
 
 run_full_install() {
@@ -145,13 +145,13 @@ case "${1:-}" in
     ;;
   --help|-h)
     cat <<'HELP'
-INSITE primary installer
+insiteVpn primary installer
 
   sudo bash setup.sh             Interactive setup menu
-  sudo bash setup.sh install     Install/refresh the complete VPS stack + INSITE
-  sudo bash setup.sh repair      Install/update INSITE manager and open its menu
-  sudo bash setup.sh update      Update VPS stack + Web Panel + INSITE Manager
-  sudo bash setup.sh menu        Open INSITE manager
+  sudo bash setup.sh install     Install/refresh the complete VPS stack + insiteVpn
+  sudo bash setup.sh repair      Install/update insiteVpn manager and open its menu
+  sudo bash setup.sh update      Update VPS stack + Web Panel + insiteVpn Manager
+  sudo bash setup.sh menu        Open insiteVpn manager
 
 The original install.sh remains the full VPS stack installer.
 SSH TCP/22 and existing VPS-AUTOSCRIPT services/configuration are retained.
@@ -160,10 +160,10 @@ HELP
   "")
     need_root
     echo "========================================"
-    echo "       INSITE VPS INSTALLER"
+    echo "       insiteVpn VPS INSTALLER"
     echo "========================================"
-    echo " 1. Install / refresh complete VPS stack + INSITE Manager"
-    echo " 2. Open INSITE Manager (repair / diagnostics)"
+    echo " 1. Install / refresh complete VPS stack + insiteVpn Manager"
+    echo " 2. Open insiteVpn Manager (repair / diagnostics)"
     echo " 0. Exit"
     echo "========================================"
     read -r -p "Select menu: " choice
