@@ -58,6 +58,7 @@ import os
 import re
 import secrets
 import shutil
+import shlex
 import socket
 import ssl
 import string
@@ -3303,6 +3304,15 @@ def system_tool_page(session, state, tool_id):
                 + f'<h2>⚠️ What happens</h2><p>{e(manage.SYSTEM_TOOL_DETAILS[tool_id])}</p>'
                 + '<p class="muted">Checking is the only network call, '
                   'and only when you ask.</p>'
+                + '<h2>Main Fixupdate</h2>'
+                + '<p>Runs the same GitHub main updater as terminal menu 14 FIXUPDATE. '
+                  'It backs up changed project files and does not run the full installer.</p>'
+                + _system_form(
+                    session, "update-script",
+                    '<input type="hidden" name="action" value="main-fixupdate">'
+                    + field("Type FIXUPDATE to start", "confirm",
+                            required=True, attrs="autocomplete=off")
+                    + '<button class="btn primary">Run Main Fixupdate</button>')
                 + _update_nav_forms(session) + "</div>")
     elif tool_id == "uninstall":
         body = (f'<div class="card"><h2>⛔ What happens</h2>'
@@ -4530,6 +4540,48 @@ class PanelHandler(BaseHTTPRequestHandler):
                     manage.load_state(), "setup", ns=ns,
                     password=password))
             return self.redirect(f"/system/secret/{record['id']}")
+        if tool_id == "update-script" and action == "main-fixupdate":
+            if (form.get("confirm") or "").strip().upper() != "FIXUPDATE":
+                raise ValueError("Type FIXUPDATE exactly to confirm.")
+            repo_url = "https://github.com/Err0r32k/vps-autoscript.git"
+            candidates = [os.environ.get("VPS_AUTOSCRIPT_REPO_DIR", ""),
+                          "/root/vps-autoscript",
+                          os.path.dirname(os.path.abspath(manage.__file__))]
+            repo = None
+            for candidate in candidates:
+                if not candidate or not os.path.isdir(os.path.join(candidate, ".git")):
+                    continue
+                try:
+                    remote = subprocess.run(
+                        ["git", "-C", candidate, "remote", "get-url", "origin"],
+                        capture_output=True, text=True, timeout=10, check=True
+                    ).stdout.strip().rstrip("/")
+                    if remote in (repo_url, repo_url[:-4]):
+                        repo = os.path.realpath(candidate)
+                        break
+                except (OSError, subprocess.SubprocessError):
+                    continue
+            if repo is None:
+                raise ValueError("Cannot find the trusted project Git repository at /root/vps-autoscript.")
+            updater = os.path.join(repo, "update.sh")
+            if not os.path.isfile(updater):
+                raise ValueError("update.sh is missing. Run menu → 14 FIXUPDATE once from SSH first.")
+            unit = "vps-autoscript-main-fixupdate"
+            active = subprocess.run(["systemctl", "is-active", "--quiet", unit],
+                                    stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL)
+            if active.returncode == 0:
+                raise ValueError("Main Fixupdate is already running.")
+            command = "cd " + shlex.quote(repo) + " && exec /bin/bash " + shlex.quote(updater)
+            result = subprocess.run(
+                ["systemd-run", "--no-block", "--unit=" + unit, "--collect",
+                 "--service-type=oneshot", "/bin/bash", "-lc", command],
+                capture_output=True, text=True, timeout=15)
+            if result.returncode:
+                raise ValueError((result.stderr or result.stdout or
+                                  "systemd could not start Main Fixupdate").strip()[:500])
+            self.flash(session, "ok", "Main Fixupdate started. View progress with: journalctl -fu " + unit)
+            return self.redirect("/system/tools/update-script")
         if tool_id == "update-script" and action == "check":
             return self.send_html(_update_check_page(
                 session, state, manage.update_status(state)))
