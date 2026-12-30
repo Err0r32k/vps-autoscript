@@ -79,7 +79,7 @@ To update the VPS stack, Web Panel and insiteVpn Manager together, run:
 cd /root/vps-autoscript && sudo bash setup.sh update
 ```
 
-For existing installations that still have the older `14 UPDATE` script, run `14 UPDATE` twice once: the first run downloads the repaired updater, and the second run applies its Web Panel service recovery. New installations already include the fix.
+For existing installations that still have the older `14 FIXUPDATE` script, run `14 FIXUPDATE` twice once: the first run downloads the repaired updater, and the second run applies its Web Panel service recovery. New installations already include the fix. The Web Panel also exposes Main Fixupdate under System & Tools → Update script; type FIXUPDATE to run the same trusted GitHub updater.
 
 **Versions and updates** — a verified install records its version
 (`menu version`). **System & Tools → Update script**, in the terminal or
