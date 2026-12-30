@@ -103,7 +103,7 @@ cd /root/vps-autoscript
 sudo bash setup.sh
 ```
 
-After installation, type `menu` and select **14 — Web Panel**, **15 — Auto Reboot**, or **16 — insiteVpn Manager**.
+After installation, type `menu` to open the main menu. Select **14 — UPDATE** to pull the latest development fixes from GitHub (with backups), **15 — Web Panel**, or **16 — Auto Reboot**. The optional **insiteVpn Manager** is added as **17** by the setup entrypoint.
 It opens the repair/diagnostics submenu and returns to the main menu
 when you exit. The web panel is available at `https://your-domain:2083`. On first visit, enter the one-time setup code printed by the installer. After it is verified, the separate Admin Configuration screen lets you create the administrator username and password. The one-time code is not your admin password and cannot be reused after setup. The setup entrypoint also offers:
 - **1 — Install / refresh** the full VPS stack, Web Panel and insiteVpn Manager.
@@ -136,7 +136,7 @@ AWS Security Groups, DNS providers, or mobile carriers.
 
 ### insiteVpn repair and diagnostics
 
-Open it from the main menu with **16 — insiteVpn Manager**. The manager
+Open it from the main menu with **17 — insiteVpn Manager**. The manager
 provides service checks, OpenVPN repair, safe Repair All, backups and
 diagnostics. Exiting the manager returns to the main `menu`.
 Repair All restarts only its allowlisted services and may briefly
