@@ -67,13 +67,13 @@ SCRIPT_VERSION="1.0.10"
 # Display names only, mirrored from manage.py because this header runs
 # before any component is fetched. SCRIPT_EDITION and every state,
 # service, file, unit and environment name are unchanged.
-BRAND="© TECHCLIN"
-DISPLAY_NAME="UNIFIED VPS"
+BRAND="insiteVpn · Err0r32K"
+DISPLAY_NAME="Powered by ArmX1337"
 # sha256 of the component files in this repo; update these in the same
 # commit whenever manage.py, ssh_ws_proxy.py, ssh_payload_proxy.py,
 # telegram_bot.py, udp53_mux.py, web_panel.py, socks5_proxy.py or
 # openvpn_dns.py changes.
-MANAGE_SHA256="6768e0b4e2e0d146307c03025d05a5d167cecf40fa18bb018b1da564bdb95260"
+MANAGE_SHA256="6627ccddc1b4b1d6e60d15aec572e03fb069d01f46c96227a5bd5dfbd46e6c5d"
 WS_SHA256="6cc655106eb292e8b0da00cbe2f38b770f16bd80c10bc675a6562db5a3d0714a"
 TELEGRAM_SHA256="48344f6d5466d01606e0897a62a8c4e45614cbb857e65434ddca3f02f66a834c"
 UDP53_SHA256="978c4dcd8d35fd330e22f2773d924d8dc250123b014fd6ba1c56492ac32547b7"
