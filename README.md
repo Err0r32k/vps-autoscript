@@ -79,7 +79,7 @@ To update the VPS stack, Web Panel and insiteVpn Manager together, run:
 cd /root/vps-autoscript && sudo bash setup.sh update
 ```
 
-For existing installations that still have the older menu entry still labelled `14 UPDATE`, run `14 FIXUPDATE` twice once: the first run downloads the repaired updater, and the second run applies its Web Panel service recovery. New installations already include the fix. The Web Panel also exposes Main Fixupdate under System & Tools → Update script; type FIXUPDATE to run the same trusted GitHub updater.
+For existing installations that still show the older menu label `14 UPDATE`, select that old updater once to download the repaired menu, then open `menu` again and select **FIXUPDATE** to apply the update. New installations show **FIXUPDATE** directly. The Web Panel also exposes Main Fixupdate under System & Tools → Update script; type FIXUPDATE to run the same trusted GitHub updater.
 
 **Versions and updates** — a verified install records its version
 (`menu version`). **System & Tools → Update script**, in the terminal or
@@ -105,7 +105,7 @@ cd /root/vps-autoscript
 sudo bash setup.sh
 ```
 
-After installation, type `menu` to open the main menu. Select **14 — UPDATE** to pull the latest development fixes from GitHub (with backups), **15 — Web Panel**, or **16 — Auto Reboot**. The optional **insiteVpn Manager** is added as **17** by the setup entrypoint; select it to open the repair/diagnostics submenu, then exit to return to the main menu. The web panel is available at `https://your-domain:2083`. On first visit, enter the one-time setup code printed by the installer. After it is verified, the separate Admin Configuration screen lets you create the administrator username and password. The one-time code is not your admin password and cannot be reused after setup. The setup entrypoint also offers:
+After installation, type `menu` to open the main menu. Select **FIXUPDATE** to pull the latest development fixes from GitHub (with backups), **Web Panel**, or **Auto Reboot**. The optional **insiteVpn Manager** is added as **17** by the setup entrypoint; select it to open the repair/diagnostics submenu, then exit to return to the main menu. The web panel is available at `https://your-domain:2083`. On first visit, enter the one-time setup code printed by the installer. After it is verified, the separate Admin Configuration screen lets you create the administrator username and password. The one-time code is not your admin password and cannot be reused after setup. The setup entrypoint also offers:
 - **1 — Install / refresh** the full VPS stack, Web Panel and insiteVpn Manager.
 - **2 — Open management / repair menu** without reinstalling the VPS stack.
 
