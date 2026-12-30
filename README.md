@@ -95,10 +95,10 @@ cd /root/vps-autoscript
 sudo bash setup.sh
 ```
 
-After installation, type `menu` and select **15 — INSITE Manager**.
+After installation, type `menu` and select **14 — Web Panel**, **15 — Auto Reboot**, or **16 — INSITE Manager**.
 It opens the repair/diagnostics submenu and returns to the main menu
-when you exit. The setup entrypoint also offers:
-- **1 — Install / refresh** the full VPS stack and INSITE Manager.
+when you exit. The web panel is available at `https://your-domain:2083`. On first visit, use the one-time setup code printed by the installer to create your admin account. The panel has no default password. The setup entrypoint also offers:
+- **1 — Install / refresh** the full VPS stack, Web Panel and INSITE Manager.
 - **2 — Open management / repair menu** without reinstalling the VPS stack.
 
 ### Manage protocols and accounts
