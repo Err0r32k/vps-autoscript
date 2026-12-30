@@ -12385,7 +12385,7 @@ def main_updater_menu():
             except (OSError, subprocess.CalledProcessError):
                 pass
     if repo is None:
-        print("Main updater: cannot find the project Git repository.")
+        print("FIXUPDATE: cannot find the project Git repository.")
         print("Expected: /root/vps-autoscript (origin Err0r32k/vps-autoscript)")
         _pause()
         return
@@ -12424,7 +12424,7 @@ def main_updater_menu():
             _pause()
             return
 
-    print("insiteVpn Main Updater · Err0r32K · Powered by ArmX1337")
+    print("insiteVpn FIXUPDATE · Err0r32K · Powered by ArmX1337")
     print("A backup is created before tracked project files are replaced.")
     if _ask("Type UPDATE to continue", "").strip().upper() != "UPDATE":
         print("Cancelled.")
@@ -12453,7 +12453,7 @@ def interactive(state):
         ("Telegram Bot", "panel", lambda: _telegram_menu(state)),
         ("Banner Message", "SSH welcome · rules",
          lambda: _banner_menu(state)),
-        ("14 UPDATE", "GitHub · safe backup · main updater",
+        ("14 FIXUPDATE", "GitHub · safe backup · main updater",
          main_updater_menu),
         ("Web Panel", f"HTTPS {WEB_PANEL_PORT}",
          lambda: _web_panel_menu(state)),
