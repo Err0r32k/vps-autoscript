@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Safe per-file updater for Err0r32K/vps-autoscript.
+# Backups are created before any tracked file is replaced or removed.
+set -Eeuo pipefail
+IFS=$'\n\t'
+
+REPO_URL="https://github.com/Err0r32k/vps-autoscript.git"
+BRANCH="main"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+cd "$ROOT"
+
+log() { printf '[UPDATE] %s\n' "$*"; }
+die() { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
+
+[[ $EUID -eq 0 ]] || die "Run as root: bash update.sh"
+command -v git >/dev/null 2>&1 || die "git is required"
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "This directory is not a Git repository"
+[[ "$(git remote get-url origin 2>/dev/null || true)" == "$REPO_URL" ]] || die "Unexpected origin URL; refusing to update this directory"
+git fetch --prune origin "$BRANCH" || die "Could not fetch origin/$BRANCH"
+REMOTE="origin/$BRANCH"
+git rev-parse --verify "$REMOTE^{commit}" >/dev/null 2>&1 || die "Remote branch $REMOTE is unavailable"
+
+LOCAL="$(git rev-parse HEAD)"
+TARGET="$(git rev-parse "$REMOTE")"
+if [[ "$LOCAL" == "$TARGET" ]] && [[ -z "$(git status --porcelain)" ]]; then
+  log "Already up to date ($TARGET)"
+  exit 0
+fi
+
+# Include both local modifications and every path changed between local HEAD
+# and the fetched target. This also backs up locally-added tracked files.
+mapfile -t PATHS < <(
+  {
+    git diff --name-only -z HEAD --
+    git diff --cached --name-only -z HEAD --
+    git diff --name-only -z HEAD "$REMOTE" --
+  } | tr '\0' '\n' | sed '/^$/d' | sort -u
+)
+
+if (("${#PATHS[@]}" == 0)); then
+  log "No tracked files need replacement."
+else
+  STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+  BACKUP_ROOT="$ROOT/.update-backups/$STAMP"
+  mkdir -p "$BACKUP_ROOT"
+  log "Backing up ${#PATHS[@]} changed tracked path(s) to $BACKUP_ROOT"
+  for rel in "${PATHS[@]}"; do
+    # Reject absolute paths and traversal from repository root.
+    [[ "$rel" != /* && "$rel" != *".."* ]] || die "Unsafe path reported by git: $rel"
+    src="$ROOT/$rel"
+    if [[ -e "$src" || -L "$src" ]]; then
+      dest="$BACKUP_ROOT/$rel"
+      mkdir -p "$(dirname "$dest")"
+      cp -a -- "$src" "$dest" || die "Backup failed for $rel"
+      # Keep a convenient adjacent .back copy without ever overwriting one.
+      adjacent="$src.back"
+      if [[ -e "$adjacent" || -L "$adjacent" ]]; then
+        preserved="$adjacent.$STAMP"
+        n=1
+        while [[ -e "$preserved" || -L "$preserved" ]]; do
+          preserved="$adjacent.$STAMP.$n"
+          ((n+=1))
+        done
+        mv -- "$adjacent" "$preserved" || die "Could not preserve existing backup for $rel"
+      fi
+      cp -a -- "$src" "$adjacent" || die "Could not create adjacent backup for $rel"
+      log "Backed up: $rel"
+    fi
+  done
+fi
+
+# Refuse to proceed if backup directory creation/copy did not complete.
+git reset --hard "$TARGET" || die "Git checkout failed. Backups are retained; inspect repository status before retrying."
+log "Updated successfully: $LOCAL -> $TARGET"
+log "No installer was run and no VPN account/configuration data was intentionally changed."
+log "Review: git status --short"
