@@ -2231,7 +2231,37 @@ ReadWritePaths=/var/log/vps-autoscript
 BindReadOnlyPaths=/etc/vps-autoscript/gai.conf:/etc/gai.conf
 EOF2
 systemctl daemon-reload
-danted -V -f /etc/danted.conf
+# Validate the generated config before continuing. Some Ubuntu/Dante
+# package builds reject directives that differ across package versions.
+# If validation fails, switch automatically to the bundled authenticated
+# Python SOCKS5 implementation instead of aborting the whole install.
+if ! danted -V -f /etc/danted.conf; then
+    echo "WARNING: Dante config validation failed; switching to bundled SOCKS5 service."
+    if ! python3 -c 'import sys; compile(open(sys.argv[1], "rb").read(), sys.argv[1], "exec")' "$LIB_DIR/socks5_proxy.py"; then
+        echo "ERROR: bundled SOCKS5 fallback failed its Python syntax check."
+        exit 1
+    fi
+    systemctl stop danted 2>/dev/null || true
+    rm -f /etc/systemd/system/danted.service
+    cat > /etc/systemd/system/danted.service <<EOF3
+[Unit]
+Description=Authenticated SOCKS5 on 1080 (vps-autoscript fallback)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 $LIB_DIR/socks5_proxy.py 1080
+Restart=on-failure
+RestartSec=3
+PrivateTmp=yes
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+EOF3
+    systemctl daemon-reload
+    DANTE_PKG=""
+fi
 else
 # No Dante in this distro (Debian 13 dropped it): the same port, the
 # same tunnel accounts, the same private-destination refusal and the
