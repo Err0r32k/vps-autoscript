@@ -1,12 +1,11 @@
-# © TECHCLIN · VPS-AUTOSCRIPT
+# INSITE · OpenVPN & VPS Manager
 
-`vps-autoscript` — the terminal + Telegram edition, no web panel.
+**INSITE is the primary installer and management entrypoint** for this repository. It includes the full VPS-AUTOSCRIPT tunnel stack plus the INSITE diagnostics and repair manager.
 
-A full tunnel server for **Ubuntu 20.04, 22.04, 24.04 or 26.04, or Debian 10, 11, 12 or 13 (x86_64)** — Xray,
+The underlying full tunnel server for **Ubuntu 20.04, 22.04, 24.04 or 26.04, or Debian 10, 11, 12 or 13 (x86_64)** — Xray,
 SSH, Hysteria2, DNSTT and OpenVPN, all managed from one simple menu.
 
-This is the **main repo**. No script password, no licence check, and all the
-code is here so you can read it before you run it.
+The original VPS-AUTOSCRIPT services and installer are retained. INSITE adds a single root-level setup flow and a dedicated repair menu; it does not replace or remove the existing services. No script password or licence check.
 
 **Other editions** — install only one per VPS, they use the same ports and files:
 
@@ -61,13 +60,16 @@ Terminal menu and Telegram panel (domain and IP blurred):
 
 ## Install
 
-Copy, paste, done. Nothing to edit — the installer asks for your domain:
+Clone this repository and run the INSITE entrypoint. It asks which operation to perform:
 
 ```bash
-apt-get update -y && apt-get install -y wget && wget -O install.sh https://raw.githubusercontent.com/techclin/vps-autoscript/main/install.sh && chmod +x install.sh && ./install.sh
+apt-get update -y && apt-get install -y git && git clone https://github.com/Err0r32k/vps-autoscript.git && cd vps-autoscript && sudo bash setup.sh
 ```
 
-Rerunning the installer is safe: it keeps your packages, accounts and settings.
+- **Option 1** runs the original full VPS installer, then installs INSITE Manager.
+- **Option 2** installs/opens the INSITE repair and diagnostics menu without reinstalling the VPS stack.
+
+For non-interactive use, `sudo bash setup.sh install` runs the full installer; `sudo bash setup.sh repair` opens the manager.
 
 **Versions and updates** — a verified install records its version
 (`menu version`). **System & Tools → Update script**, in the terminal or
@@ -193,17 +195,14 @@ never bundled in this repo.
 
 Dropbear version: SSH menu → Dropbear version (or `menu dropbear-version`). 2019.78 is the default (more stable in our tests), then Older versions and Newer versions grouped, with Latest (system) selectable; 2019.78 is old, has no ed25519 host key and misses later security fixes.
 
-## INSITE OpenVPN Manager (optional)
+## INSITE Manager
 
-The separate diagnostic and repair helper is included at `insite-openvpn-manager/`.
-From a checkout of this repository, install it with:
+The INSITE menu is installed automatically after the full setup, or directly from a checkout with:
 
 ```bash
-cd insite-openvpn-manager
-sudo bash install.sh
+sudo bash setup.sh repair
+# or, after installation:
 sudo insite-vpn
 ```
 
-It creates a backup before repair operations and keeps SSH on port 22. The
-`Reinstall All` menu item is deliberately diagnostic-only until the exact
-service inventory has been reviewed; it does not remove or reinstall services.
+The original full-stack menu remains available as `menu`; the INSITE repair menu is `insite-vpn`. It creates a backup before repair operations and leaves SSH TCP/22 untouched. `Reinstall All` currently performs backup + diagnostics only, not a destructive rebuild; this guard remains until the exact live service inventory is verified.
