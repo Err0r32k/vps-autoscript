@@ -103,7 +103,7 @@ sudo bash setup.sh
 
 After installation, type `menu` and select **14 — Web Panel**, **15 — Auto Reboot**, or **16 — INSITE Manager**.
 It opens the repair/diagnostics submenu and returns to the main menu
-when you exit. The web panel is available at `https://your-domain:2083`. On first visit, use the one-time setup code printed by the installer to create your admin account. The panel has no default password. The setup entrypoint also offers:
+when you exit. The web panel is available at `https://your-domain:2083`. On first visit, enter the one-time setup code printed by the installer. After it is verified, the separate Admin Configuration screen lets you create the administrator username and password. The one-time code is not your admin password and cannot be reused after setup. The setup entrypoint also offers:
 - **1 — Install / refresh** the full VPS stack, Web Panel and INSITE Manager.
 - **2 — Open management / repair menu** without reinstalling the VPS stack.
 
