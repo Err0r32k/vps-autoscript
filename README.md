@@ -79,10 +79,37 @@ release commit, hash-verified, with a backup first. Rollback reruns the
 older installer keeping accounts and settings; it is not a snapshot, and
 OS packages are not downgraded. See [CHANGELOG.md](CHANGELOG.md).
 
-## Manage it
+## Manage it — how to open the menu
 
-Type `menu` to open the main menu. Every protocol has its own submenu
-for account management:
+After installation, connect to the VPS over SSH as root (or use
+`sudo`), then run this command:
+
+```bash
+menu
+```
+
+This opens the main VPS protocol menu. Choose a protocol (SSH, OpenVPN,
+Xray, Hysteria2, DNSTT, etc.) by its displayed number to enter that
+protocol's submenu. Choose the account action you want from that submenu.
+
+To open the separate INSITE diagnostics and repair manager instead, run:
+
+```bash
+sudo insite-vpn
+```
+
+If the `menu` command is not found, use the full-stack checkout:
+
+```bash
+cd /root/vps-autoscript
+sudo bash setup.sh
+```
+
+Choose the menu/manager option shown by the setup script. The protocol
+account actions are available from the main `menu`, not from the
+INSITE repair manager.
+
+Every protocol has its own account submenu for:
 
 - Create account or trial account
 - Renew or delete an account
