@@ -4,6 +4,53 @@
 set -Eeuo pipefail
 IFS=$'\n\t'
 
+LIB_DIR="${VPS_AUTOSCRIPT_LIB_DIR:-/usr/local/lib/vps-autoscript}"
+
+# Restore a deleted Web Panel unit during updates, including no-op updates.
+# A dangling enablement symlink is evidence the operator wanted it enabled.
+repair_web_panel_unit() {
+  local restart="${1:-0}"
+  local unit="vps-autoscript-web-panel"
+  local unit_file="/etc/systemd/system/${unit}.service"
+  local wants_link="/etc/systemd/system/multi-user.target.wants/${unit}.service"
+  local enable_intent=0
+  [[ -L "$wants_link" ]] && enable_intent=1
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl is-enabled --quiet "$unit" 2>/dev/null && enable_intent=1 || true
+  else
+    return 0
+  fi
+  [[ -s "$LIB_DIR/web_panel.py" ]] || return 0
+
+  if [[ ! -f "$unit_file" ]]; then
+    install -d /etc/systemd/system
+    cat > "$unit_file" <<EOF
+[Unit]
+Description=unified-vps-panel web panel (HTTPS 2083)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=$LIB_DIR
+ExecStart=/usr/bin/python3 $LIB_DIR/web_panel.py serve
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload
+    log "Restored missing systemd unit: $unit_file"
+  fi
+
+  if (( enable_intent )); then
+    systemctl enable --now "$unit" || die "Could not enable/start Web Panel; inspect journalctl -u $unit"
+    if (( restart )); then
+      systemctl restart "$unit" || die "Could not restart Web Panel; inspect journalctl -u $unit"
+    fi
+  fi
+}
 REPO_URL="https://github.com/Err0r32k/vps-autoscript.git"
 BRANCH="main"
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -22,6 +69,8 @@ git rev-parse --verify "$REMOTE^{commit}" >/dev/null 2>&1 || die "Remote branch 
 
 LOCAL="$(git rev-parse HEAD)"
 TARGET="$(git rev-parse "$REMOTE")"
+# Repair a missing unit even when the repository itself is already current.
+repair_web_panel_unit 0
 if [[ "$LOCAL" == "$TARGET" ]] && [[ -z "$(git status --porcelain)" ]]; then
   log "Already up to date ($TARGET)"
   exit 0
@@ -76,7 +125,6 @@ git reset --hard "$TARGET" || die "Git checkout failed. Backups are retained; in
 # Deploy only the project's Python service components to the installed library.
 # Each live file is backed up before replacement; no installer or account
 # migration is run here. Syntax is checked before the atomic rename.
-LIB_DIR="${VPS_AUTOSCRIPT_LIB_DIR:-/usr/local/lib/vps-autoscript}"
 FILES=(
   manage.py
   ssh_ws_proxy.py
@@ -120,6 +168,9 @@ for name in "${FILES[@]}"; do
   mv -f -- "$tmp" "$live" || die "Could not activate $name"
   log "Installed component: $name"
 done
+
+# Restart the panel on updated code; preserve an explicit operator disable.
+repair_web_panel_unit 1
 
 log "Updated successfully: $LOCAL -> $TARGET"
 log "No installer was run and no VPN account/configuration data was intentionally changed."
