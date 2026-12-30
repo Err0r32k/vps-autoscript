@@ -49,23 +49,55 @@ valid_configs(){
   (( found == 1 )) || echo "No OpenVPN config files found under /etc/openvpn."
 }
 repair_all(){
-  echo "This performs backup, package/config checks, and restarts only currently installed OpenVPN units."
-  echo "It does NOT overwrite configs, change credentials, alter firewall rules, or touch SSH."
+  cat <<'TXT'
+Repair All will back up the current configuration, then restart only
+known INSITE/VPS-AUTOSCRIPT services that are already active.
+SSH / ssh.socket, networking, firewall and AWS settings are never restarted
+or changed. Active VPN/proxy sessions may briefly disconnect.
+TXT
   confirm "Continue with Repair All?" || return
   backup
-  command -v openvpn >/dev/null 2>&1 || { echo "OpenVPN binary not found. Use Reinstall OpenVPN."; return; }
-  valid_configs
-  mapfile -t units < <(systemctl list-units --type=service --all --no-legend | awk 'tolower($1) ~ /openvpn/ {print $1}')
-  if (("${#units[@]}")); then
-    for u in "${units[@]}"; do
-      log "Restarting $u"; systemctl restart "$u" || log "WARNING: restart failed for $u"
-      systemctl --no-pager --full status "$u" | head -20 || true
-    done
+
+  if command -v openvpn >/dev/null 2>&1; then
+    valid_configs
   else
-    echo "No active/known OpenVPN service unit found. No service was guessed or created."
+    echo "OpenVPN binary not found; continuing with other detected services."
   fi
-  log "Repair All completed; review status and logs."
+
+  # Explicit allowlist from the supported VPS-AUTOSCRIPT stack.
+  # Never include ssh.service or ssh.socket: preserve the management path.
+  local units=(
+    dropbear haproxy nginx xray ssh-ws ovpn-ws
+    vps-autoscript-ssh-payload vps-autoscript-stunnel
+    vps-autoscript-udpgw@7100 vps-autoscript-udpgw@7200
+    vps-autoscript-udpgw@7300 vps-autoscript-nat vps-autoscript-tc
+    openvpn-server@server-tcp openvpn-server@server-udp
+    vps-autoscript-openvpn-dns danted vps-autoscript-proxy
+    vnstat fail2ban chrony haveged cron
+    vps-autoscript-hysteria vps-autoscript-udp53
+    vps-autoscript-enforce.timer vps-autoscript-session-watch
+    vps-autoscript-prune.timer vps-autoscript-autobackup.timer
+  )
+  local u restarted=0 failed=0
+  for u in "${units[@]}"; do
+    if systemctl is-active --quiet "$u"; then
+      log "Restarting $u"
+      if systemctl restart "$u"; then
+        ((restarted+=1))
+        echo "OK      $u"
+      else
+        ((failed+=1))
+        echo "FAILED  $u"
+        log "WARNING: restart failed for $u"
+      fi
+    fi
+  done
+  echo
+  echo "Restarted: $restarted  Failed: $failed"
+  echo "SSH port 22 was not restarted or modified."
+  log "Repair All completed: restarted=$restarted failed=$failed"
 }
+
 repair_openvpn(){
   confirm "Backup then restart detected OpenVPN service(s)?" || return
   backup
