@@ -2,23 +2,39 @@
 
 Interactive, safety-first diagnostics and repair menu for an existing Ubuntu VPS.
 
-## Manage it
+## How to open the menus
 
-Run:
+Connect to the VPS over SSH, then run:
+
+```bash
+menu
+```
+
+This opens the main VPS menu. Select a protocol from the displayed list
+to open its submenu and manage that protocol's accounts.
+
+To open the separate INSITE diagnostics and repair menu, run:
 
 ```bash
 sudo insite-vpn
 ```
 
-Type `menu` to open the main protocol manager. Every protocol has its own submenu with account actions:
+If the command is not found, install the manager from the repository:
 
-- Create account
-- Create trial account
-- Renew account
-- Delete account
+```bash
+cd /root/vps-autoscript
+sudo bash setup.sh repair
+```
+
+## Manage it
+
+The protocol submenus provide account actions:
+
+- Create account or trial account
+- Renew or delete an account
 - Check login / online sessions
-- List members
-- Set or review quota and connection/device limits
+- View the member list
+- Configure or review quota and connection/device limits
 - Lock or unlock an account
 - Kick active sessions
 - Review expired accounts
@@ -29,7 +45,9 @@ Type `menu` to open the main protocol manager. Every protocol has its own submen
 - 🟠 **Amber** — the service is only partly available (for example, the process is running but one or more expected ports are not listening).
 - 🔴 **Red** — the service is stopped, failed, or unavailable.
 
-These indicators describe service/process and listening-port health; they do not guarantee that a client can connect through an external firewall, cloud security group, DNS provider, or mobile carrier.
+These indicators describe local service/process and listening-port health;
+they do not guarantee that a client can connect through an external
+firewall, cloud security group, DNS provider, or mobile carrier.
 
 ## Install
 ```bash
