@@ -1,16 +1,18 @@
-# INSITE · OpenVPN & VPS Manager
+# insiteVpn · Err0r32K
 
-**INSITE is the primary installer and management entrypoint** for this repository. It includes the full VPS-AUTOSCRIPT tunnel stack plus the INSITE diagnostics and repair manager.
+**Powered by ArmX1337**
+
+**insiteVpn is the primary installer and management entrypoint** for this repository. It includes the full VPS-AUTOSCRIPT tunnel stack plus the insiteVpn diagnostics and repair manager.
 
 The underlying full tunnel server for **Ubuntu 20.04, 22.04, 24.04 or 26.04, or Debian 10, 11, 12 or 13 (x86_64)** — Xray,
 SSH, Hysteria2, DNSTT and OpenVPN, all managed from one simple menu.
 
-The original VPS-AUTOSCRIPT services and installer are retained. INSITE adds a single root-level setup flow and a dedicated repair menu; it does not replace or remove the existing services. No script password or licence check.
+The original VPS-AUTOSCRIPT services and installer are retained. insiteVpn adds a single root-level setup flow and a dedicated repair menu; it does not replace or remove the existing services. No script password or licence check.
 
 **Other editions** — install only one per VPS, they use the same ports and files:
 
-- [UNIFIED VPS](https://github.com/techclin/unified-vps-panel) (`unified-vps-panel`) — this, plus a web panel
-- [UNIFIED VPS GLOBAL](https://github.com/techclin/unified-vps-panel-multi-language) (`unified-vps-panel-multi-language`) — the web-panel edition, in 14 languages
+- [insiteVpn](https://github.com/techclin/unified-vps-panel) (`unified-vps-panel`) — this, plus a web panel
+- [insiteVpn GLOBAL](https://github.com/techclin/unified-vps-panel-multi-language) (`unified-vps-panel-multi-language`) — the web-panel edition, in 14 languages
 
 ## Features
 
@@ -60,18 +62,18 @@ Terminal menu and Telegram panel (domain and IP blurred):
 
 ## Install
 
-Clone this repository and run the INSITE entrypoint. It asks which operation to perform:
+Clone this repository and run the insiteVpn entrypoint. It asks which operation to perform:
 
 ```bash
 apt-get update -y && apt-get install -y git && git clone https://github.com/Err0r32k/vps-autoscript.git && cd vps-autoscript && sudo bash setup.sh
 ```
 
-- **Option 1** runs the original full VPS installer, then installs INSITE Manager.
-- **Option 2** installs/opens the INSITE repair and diagnostics menu without reinstalling the VPS stack.
+- **Option 1** runs the original full VPS installer, then installs insiteVpn Manager.
+- **Option 2** installs/opens the insiteVpn repair and diagnostics menu without reinstalling the VPS stack.
 
 For non-interactive use, `sudo bash setup.sh install` runs the full installer; `sudo bash setup.sh repair` opens the manager.
 
-To update the VPS stack, Web Panel and INSITE Manager together, run:
+To update the VPS stack, Web Panel and insiteVpn Manager together, run:
 
 ```bash
 cd /root/vps-autoscript && sudo bash setup.sh update
@@ -101,10 +103,10 @@ cd /root/vps-autoscript
 sudo bash setup.sh
 ```
 
-After installation, type `menu` and select **14 — Web Panel**, **15 — Auto Reboot**, or **16 — INSITE Manager**.
+After installation, type `menu` and select **14 — Web Panel**, **15 — Auto Reboot**, or **16 — insiteVpn Manager**.
 It opens the repair/diagnostics submenu and returns to the main menu
 when you exit. The web panel is available at `https://your-domain:2083`. On first visit, enter the one-time setup code printed by the installer. After it is verified, the separate Admin Configuration screen lets you create the administrator username and password. The one-time code is not your admin password and cannot be reused after setup. The setup entrypoint also offers:
-- **1 — Install / refresh** the full VPS stack, Web Panel and INSITE Manager.
+- **1 — Install / refresh** the full VPS stack, Web Panel and insiteVpn Manager.
 - **2 — Open management / repair menu** without reinstalling the VPS stack.
 
 ### Manage protocols and accounts
@@ -132,9 +134,9 @@ These indicators report local service and listening-port status. They do
 not guarantee end-to-end client connectivity through external firewalls,
 AWS Security Groups, DNS providers, or mobile carriers.
 
-### INSITE repair and diagnostics
+### insiteVpn repair and diagnostics
 
-Open it from the main menu with **16 — INSITE Manager**. The manager
+Open it from the main menu with **16 — insiteVpn Manager**. The manager
 provides service checks, OpenVPN repair, safe Repair All, backups and
 diagnostics. Exiting the manager returns to the main `menu`.
 Repair All restarts only its allowlisted services and may briefly
