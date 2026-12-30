@@ -84,7 +84,7 @@ OPENVPN_DNS_SHA256="4e8d334a61b06e790dcc56b52dbf07e97949788ada63dd53a711526571a6
 # pin, so the install refuses web_panel.py until this is set to the real
 # sha256 of the web_panel.py in this repo. Update it in the same commit
 # as any web_panel.py change, like every other pin above.
-PANEL_SHA256="9eff6df98c85f35cd421258268b952fd4076c45168bac798bd3c762f3d46b152"
+PANEL_SHA256="eab005215bc1ca2a5c41ee34b5ade9dd3062ce726cf49e05aadc60c7585d5729"
 
 # Upstream tunnel daemons, pinned exactly. Hysteria2 v2.14.1 (MIT), the
 # plain linux-amd64 asset (not the AVX build, which older VPS CPUs cannot
