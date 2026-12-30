@@ -79,44 +79,38 @@ release commit, hash-verified, with a backup first. Rollback reruns the
 older installer keeping accounts and settings; it is not a snapshot, and
 OS packages are not downgraded. See [CHANGELOG.md](CHANGELOG.md).
 
-## Manage it — how to open the menu
+## Manage it — open and use the menu
 
-After installation, connect to the VPS over SSH as root (or use
-`sudo`), then run this command:
+After installation, connect to the VPS over SSH as root (or use `sudo`).
+Open the main management menu with:
 
 ```bash
 menu
 ```
 
-This opens the main VPS protocol menu. Choose a protocol (SSH, OpenVPN,
-Xray, Hysteria2, DNSTT, etc.) by its displayed number to enter that
-protocol's submenu. Choose the account action you want from that submenu.
-
-To open the separate INSITE diagnostics and repair manager instead, run:
-
-```bash
-sudo insite-vpn
-```
-
-If the `menu` command is not found, use the full-stack checkout:
+If the command is not found, enter the project directory and run the setup entrypoint:
 
 ```bash
 cd /root/vps-autoscript
 sudo bash setup.sh
 ```
 
-Choose the menu/manager option shown by the setup script. The protocol
-account actions are available from the main `menu`, not from the
-INSITE repair manager.
+Choose the menu option to open the manager. The setup entrypoint offers:
+- **1 — Install / refresh** the full VPS stack and INSITE Manager.
+- **2 — Open management / repair menu** without reinstalling the VPS stack.
 
-Every protocol has its own account submenu for:
+### Manage protocols and accounts
 
-- Create account or trial account
-- Renew or delete an account
-- Check login / online sessions
+From the main `menu`, select a protocol (SSH, OpenVPN, Xray, Hysteria2,
+DNSTT, etc.) by its displayed number. Each protocol has its own submenu.
+Use that submenu to:
+
+- Create accounts or trial accounts
+- Renew or delete accounts
+- Check login status and online sessions
 - View the member list
-- Configure or review quota and connection/device limits
-- Lock or unlock an account
+- Set or review quota and connection/device limits
+- Lock or unlock accounts
 - Kick active sessions
 - Review expired accounts
 
@@ -129,6 +123,21 @@ Every protocol has its own account submenu for:
 These indicators report local service and listening-port status. They do
 not guarantee end-to-end client connectivity through external firewalls,
 AWS Security Groups, DNS providers, or mobile carriers.
+
+### INSITE repair and diagnostics
+
+The INSITE repair and diagnostics menu is available after installation.
+Open it with:
+
+```bash
+sudo insite-vpn
+```
+
+It provides service checks, OpenVPN repair, safe Repair All, backups and
+diagnostics. Repair All restarts only its allowlisted services and may
+briefly disconnect active VPN sessions. SSH TCP/22 is left untouched.
+`Reinstall All` currently performs backup + diagnostics only; it does
+not run a destructive full rebuild.
 
 There is also an optional **Telegram panel** (admins only) — buttons, not
 commands: dashboard, every protocol, accounts, online users, status,
@@ -238,15 +247,3 @@ CLI is proprietary, downloaded from Ookla at install time (pinned by hash),
 never bundled in this repo.
 
 Dropbear version: SSH menu → Dropbear version (or `menu dropbear-version`). 2019.78 is the default (more stable in our tests), then Older versions and Newer versions grouped, with Latest (system) selectable; 2019.78 is old, has no ed25519 host key and misses later security fixes.
-
-## INSITE Manager
-
-The INSITE menu is installed automatically after the full setup, or directly from a checkout with:
-
-```bash
-sudo bash setup.sh repair
-# or, after installation:
-sudo insite-vpn
-```
-
-The original full-stack menu remains available as `menu`; the INSITE repair menu is `insite-vpn`. It creates a backup before repair operations and leaves SSH TCP/22 untouched. `Reinstall All` currently performs backup + diagnostics only, not a destructive rebuild; this guard remains until the exact live service inventory is verified.
