@@ -19,6 +19,90 @@ install_manager() {
     exit 1
   }
   bash "$MANAGER_INSTALLER"
+  [[ -x /usr/local/bin/insite-vpn ]] || {
+    echo "INSITE Manager installation check failed: /usr/local/bin/insite-vpn is missing or not executable." >&2
+    exit 1
+  }
+  [[ -s /usr/local/lib/insite-openvpn-manager/manager.sh ]] || {
+    echo "INSITE Manager installation check failed: manager.sh is missing or empty." >&2
+    exit 1
+  }
+
+  # Integrate INSITE into the existing VPS-AUTOSCRIPT main menu.
+  # Keep this patch idempotent and apply it after core installation,
+  # so the core installer's pinned component checks remain intact.
+  python3 - <<'PY'
+import os
+import shutil
+import sys
+import tempfile
+
+candidates = [
+    shutil.which("menu"),
+    "/usr/local/lib/vps-autoscript/manage.py",
+    "/usr/local/sbin/menu",
+]
+menu_path = next((os.path.realpath(p) for p in candidates
+                  if p and os.path.isfile(os.path.realpath(p))), None)
+if not menu_path:
+    print("WARNING: core menu not found; INSITE installed, but option 15 was not added.")
+    sys.exit(0)
+
+with open(menu_path, encoding="utf-8") as f:
+    source = f.read()
+
+helper = '''def _insite_manager_menu(state):
+    """Open INSITE Manager as a child menu, then return here on exit."""
+    executable = shutil.which("insite-vpn")
+    if not executable:
+        print(_warn("\\n  INSITE Manager is not installed."))
+        print(_dim("  Run the INSITE setup repair command to install it."))
+        _pause()
+        return
+    try:
+        subprocess.run([executable], check=False)
+    except OSError as exc:
+        print(_bad(f"  Could not open INSITE Manager: {exc}"))
+        _pause()
+
+
+'''
+if '("INSITE Manager", "repair · diagnose · status"' not in source:
+    anchor = "def interactive(state):\\n    menus = ["
+    if anchor not in source:
+        raise SystemExit("ERROR: main menu anchor not found; refusing to modify menu.")
+    if "def _insite_manager_menu(state):" not in source:
+        source = source.replace(anchor, helper + anchor, 1)
+    row = '''        ("Auto Reboot", "6h · 12h · 24h · 30d",
+         lambda: _auto_reboot_menu(state)),
+    ]'''
+    new_row = '''        ("Auto Reboot", "6h · 12h · 24h · 30d",
+         lambda: _auto_reboot_menu(state)),
+        ("INSITE Manager", "repair · diagnose · status",
+         lambda: _insite_manager_menu(state)),
+    ]'''
+    if row not in source:
+        raise SystemExit("ERROR: Auto Reboot menu row not found; refusing partial integration.")
+    source = source.replace(row, new_row, 1)
+
+compile(source, menu_path, "exec")
+mode = os.stat(menu_path).st_mode & 0o777
+fd, tmp = tempfile.mkstemp(prefix=".manage.py.", dir=os.path.dirname(menu_path))
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(source)
+    os.chmod(tmp, mode)
+    os.replace(tmp, menu_path)
+except Exception:
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    raise
+print("Main menu integration check: OK — option 15 INSITE Manager")
+PY
+
+  echo "INSITE Manager installation check: OK"
 }
 
 run_full_install() {
