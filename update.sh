@@ -71,6 +71,55 @@ fi
 
 # Refuse to proceed if backup directory creation/copy did not complete.
 git reset --hard "$TARGET" || die "Git checkout failed. Backups are retained; inspect repository status before retrying."
+
+# Deploy only the project's Python service components to the installed library.
+# Each live file is backed up before replacement; no installer or account
+# migration is run here. Syntax is checked before the atomic rename.
+LIB_DIR="${VPS_AUTOSCRIPT_LIB_DIR:-/usr/local/lib/vps-autoscript}"
+FILES=(
+  manage.py
+  ssh_ws_proxy.py
+  telegram_bot.py
+  udp53_mux.py
+  ssh_payload_proxy.py
+  socks5_proxy.py
+  openvpn_dns.py
+  web_panel.py
+)
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+for name in "${FILES[@]}"; do
+  source_file="$ROOT/$name"
+  [[ -s "$source_file" ]] || continue
+  case "$name" in
+    *.py) python3 -m py_compile "$source_file" || die "Python validation failed: $name" ;;
+  esac
+  mkdir -p "$LIB_DIR"
+  live="$LIB_DIR/$name"
+  if [[ -e "$live" || -L "$live" ]]; then
+    install_backup="$BACKUP_ROOT/installed/$name"
+    mkdir -p "$(dirname "$install_backup")"
+    cp -a -- "$live" "$install_backup" || die "Installed-file backup failed: $name"
+    adjacent="$live.back"
+    if [[ -e "$adjacent" || -L "$adjacent" ]]; then
+      preserved="$adjacent.$STAMP"
+      n=1
+      while [[ -e "$preserved" || -L "$preserved" ]]; do
+        preserved="$adjacent.$STAMP.$n"
+        ((n+=1))
+      done
+      mv -- "$adjacent" "$preserved" || die "Could not preserve existing .back for $name"
+    fi
+    cp -a -- "$live" "$adjacent" || die "Could not create .back for $name"
+  fi
+  tmp="$LIB_DIR/.$name.update.$"
+  install -m 755 "$source_file" "$tmp" || die "Could not stage $name"
+  if [[ "$name" == "manage.py" ]]; then
+    python3 -m py_compile "$tmp" || { rm -f "$tmp"; die "Installed manager syntax check failed"; }
+  fi
+  mv -f -- "$tmp" "$live" || die "Could not activate $name"
+  log "Installed component: $name"
+done
+
 log "Updated successfully: $LOCAL -> $TARGET"
 log "No installer was run and no VPN account/configuration data was intentionally changed."
 log "Review: git status --short"
