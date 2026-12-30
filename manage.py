@@ -12436,7 +12436,7 @@ def main_updater_menu():
             run_number = 1
         temporary_counter = run_counter + ".tmp"
         with open(temporary_counter, "w", encoding="ascii") as handle:
-            handle.write(str(run_number) + "\\n")
+            handle.write(str(run_number) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary_counter, run_counter)
