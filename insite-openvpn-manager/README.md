@@ -2,6 +2,35 @@
 
 Interactive, safety-first diagnostics and repair menu for an existing Ubuntu VPS.
 
+## Manage it
+
+Run:
+
+```bash
+sudo insite-vpn
+```
+
+Type `menu` to open the main protocol manager. Every protocol has its own submenu with account actions:
+
+- Create account
+- Create trial account
+- Renew account
+- Delete account
+- Check login / online sessions
+- List members
+- Set or review quota and connection/device limits
+- Lock or unlock an account
+- Kick active sessions
+- Review expired accounts
+
+### Service status indicators
+
+- 🟢 **Green** — the service is running and its configured ports are listening.
+- 🟠 **Amber** — the service is only partly available (for example, the process is running but one or more expected ports are not listening).
+- 🔴 **Red** — the service is stopped, failed, or unavailable.
+
+These indicators describe service/process and listening-port health; they do not guarantee that a client can connect through an external firewall, cloud security group, DNS provider, or mobile carrier.
+
 ## Install
 ```bash
 sudo bash install.sh
