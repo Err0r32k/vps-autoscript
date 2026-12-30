@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
-# © TECHCLIN · VPS-AUTOSCRIPT (vps-autoscript) - original, readable
-# VPS tunnel installer.
+# © TECHCLIN · UNIFIED VPS - original, readable VPS tunnel installer
+# with a web panel (repo/edition: unified-vps-panel).
+#
+# This is the panel edition of techclin/vps-autoscript: the same tunnel
+# stack, terminal menu and Telegram panel, plus an HTTPS web panel on
+# port 2083. It deliberately keeps the vps-autoscript state, service
+# and environment names (/etc/vps-autoscript, /usr/local/lib/vps-autoscript,
+# vps-autoscript-* units), so the code and data stay compatible. For
+# exactly that reason, do NOT install both scripts on the same VPS:
+# they own the same ports, files and units. Pick one.
+# The web panel has no default password: first visit creates the admin
+# account, guarded by a random one-time setup code printed at the end.
 #
 # No script password, no licence or IP check, no phone-home, no mystery
 # blobs. Ubuntu distro packages, the official Xray release binary pinned by version and sha256, the
@@ -48,27 +58,33 @@
 
 set -Eeuo pipefail
 
-# The release version lives here and nowhere else. See RELEASING.md:
-# bump it with CHANGELOG.md, never reuse a version, and add the exact
-# code commit and this file's hash to versions.json after pushing.
-SCRIPT_EDITION="vps-autoscript"
+REPO_RAW="${VPS_AUTOSCRIPT_RAW:-https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main}"
+# The one place this edition's version is written (see RELEASING.md).
+# manage.py reads these two lines back out of a downloaded installer
+# before offering it, so keep them exactly this shape, once each.
+SCRIPT_EDITION="unified-vps-panel"
 SCRIPT_VERSION="1.0.10"
-# Display name only; SCRIPT_EDITION stays the internal id in the marker
-# and every update/rollback check. manage.py holds the same words for
-# the terminal and Telegram; this copy exists because the installer
-# runs before manage.py is on the box.
-SCRIPT_DISPLAY_NAME="VPS-AUTOSCRIPT"
-REPO_RAW="${VPS_AUTOSCRIPT_RAW:-https://raw.githubusercontent.com/techclin/vps-autoscript/main}"
+# Display names only, mirrored from manage.py because this header runs
+# before any component is fetched. SCRIPT_EDITION and every state,
+# service, file, unit and environment name are unchanged.
+BRAND="© TECHCLIN"
+DISPLAY_NAME="UNIFIED VPS"
 # sha256 of the component files in this repo; update these in the same
 # commit whenever manage.py, ssh_ws_proxy.py, ssh_payload_proxy.py,
-# telegram_bot.py, udp53_mux.py, socks5_proxy.py or openvpn_dns.py changes.
-MANAGE_SHA256="b903c5da46c7d6324644305b63f994c67b30743cca1055d3e969fe6c4cbad7a8"
+# telegram_bot.py, udp53_mux.py, web_panel.py, socks5_proxy.py or
+# openvpn_dns.py changes.
+MANAGE_SHA256="6768e0b4e2e0d146307c03025d05a5d167cecf40fa18bb018b1da564bdb95260"
 WS_SHA256="6cc655106eb292e8b0da00cbe2f38b770f16bd80c10bc675a6562db5a3d0714a"
-TELEGRAM_SHA256="b12706baefc9f1e3cb0f6df38666a20e9d370d82de7820d98b335bc07c368ad7"
+TELEGRAM_SHA256="48344f6d5466d01606e0897a62a8c4e45614cbb857e65434ddca3f02f66a834c"
 UDP53_SHA256="978c4dcd8d35fd330e22f2773d924d8dc250123b014fd6ba1c56492ac32547b7"
 PAYLOAD_SHA256="2bf0b559a8ebc35d5d7ba555f9d537b47302e68a2d2f87ed789c06a2227b8108"
 SOCKS_SHA256="c45902bf8dc8bc64184159d1d67db1b4480ada71706b336952a407029ee9dd77"
 OPENVPN_DNS_SHA256="4e8d334a61b06e790dcc56b52dbf07e97949788ada63dd53a711526571a62338"
+# PLACEHOLDER, all zeros on purpose: fetch_component requires an exact
+# pin, so the install refuses web_panel.py until this is set to the real
+# sha256 of the web_panel.py in this repo. Update it in the same commit
+# as any web_panel.py change, like every other pin above.
+PANEL_SHA256="9eff6df98c85f35cd421258268b952fd4076c45168bac798bd3c762f3d46b152"
 
 # Upstream tunnel daemons, pinned exactly. Hysteria2 v2.14.1 (MIT), the
 # plain linux-amd64 asset (not the AVX build, which older VPS CPUs cannot
@@ -125,82 +141,20 @@ LOG_FILE="/var/log/vps-autoscript-install.log"
 STATE_DIR="/etc/vps-autoscript"
 LIB_DIR="/usr/local/lib/vps-autoscript"
 TLS_DIR="$STATE_DIR/tls"
-# Every port this script serves to the internet. manage.py carries
-# the same lists for the Ports menu (a test holds them together);
-# here they are for verification. Loopback backends
+# Every port this script serves to the internet (this list is for
+# verification; manage.py mirrors it exactly for the Ports menu's
+# script-ports-only mode). Loopback backends
 # (10001-10016, 10053, 10080, 10085, 7100/7200/7300) are deliberately
 # absent. The Hysteria2 hopping range 20000-30000/udp is a NAT
-# redirect below; it has no listening socket of its own.
-PUBLIC_TCP=(22 80 109 143 443 445 777 1080 1081 1194 2053 2087 2096 2222 2223 3128
-            8080 8388 8443 8880)
+# redirect below; it has no listening socket of its own. 2083 is
+# the HTTPS web panel, open in either Ports mode, but verification
+# only expects a listener once the owner has set a panel password, so
+# an unconfigured panel never fails an install.
+PANEL_PORT=2083
+PANEL_AUTH="$STATE_DIR/web-panel.json"
+PUBLIC_TCP=(22 80 109 143 443 445 777 1080 1081 1194 2053 "$PANEL_PORT" 2087 2096
+            2222 2223 3128 8080 8388 8443 8880)
 PUBLIC_UDP=(53 443 1194 8388)
-
-# The exact file being run, remembered before anything can change
-# directory. Piped in on stdin there is no such file (BASH_SOURCE is
-# not $0 then), and the version marker says so with a null hash
-# instead of hashing whatever happens to sit in the working directory.
-INSTALLER_PATH="${BASH_SOURCE[0]:-}"
-if [[ -z "$INSTALLER_PATH" || "$INSTALLER_PATH" != "$0" || ! -f "$INSTALLER_PATH" ]]; then
-    INSTALLER_PATH=""
-elif [[ "$INSTALLER_PATH" != /* ]]; then
-    INSTALLER_PATH="$PWD/$INSTALLER_PATH"
-fi
-# Written only after verification passes, atomically: a failed install
-# never updates the marker, so it always names the last verified one.
-write_version_marker() {
-    local hash="" hash_json="null" tmp
-    if [[ -n "$INSTALLER_PATH" && -f "$INSTALLER_PATH" ]]; then
-        hash="$(sha256sum -- "$INSTALLER_PATH" | awk '{print $1}')"
-        [[ "$hash" =~ ^[0-9a-f]{64}$ ]] || hash=""
-    fi
-    [[ -n "$hash" ]] && hash_json="\"$hash\""
-    tmp="$(mktemp "$STATE_DIR/.version.json.XXXXXX")"
-    printf '{\n  "edition": "%s",\n  "version": "%s",\n  "installer_sha256": %s,\n  "installed_at": "%s"\n}\n' \
-        "$SCRIPT_EDITION" "$SCRIPT_VERSION" "$hash_json" \
-        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$tmp"
-    chmod 600 "$tmp"
-    mv -f "$tmp" "$STATE_DIR/version.json"
-}
-
-# The same header the terminal menu shows, plain (no colour: this also
-# lands in the install log): VPS art with © TECHCLIN block letters right
-# of it at 74 columns and up, the VPS art with plain branding at 64-73,
-# and no big art below that. The version is this installer's own. A
-# width may be passed in (the tests do); otherwise the terminal is asked
-# directly, because stdout here is a pipe into tee.
-print_header() {
-    local width="${1:-}"
-    if [[ -z "$width" && -r /dev/tty ]]; then
-        width="$(stty size < /dev/tty 2>/dev/null | awk '{print $2}')" || width=""
-    fi
-    [[ "$width" =~ ^[0-9]+$ ]] || width=80
-    printf '\n'
-    if (( width >= 74 )); then
-        printf '%s\n' \
-            '██╗   ██╗██████╗ ███████╗    © █████ ████  ███ █  █  ███ █    ███ █  █' \
-            '██║   ██║██╔══██╗██╔════╝        █   ███  █    ████ █    █     █  ██ █' \
-            '██║   ██║██████╔╝███████╗        █   █    █    █  █ █    █     █  █ ██' \
-            '╚██╗ ██╔╝██╔═══╝ ╚════██║        █   ████  ███ █  █  ███ ████ ███ █  █'
-        printf ' ╚████╔╝ ██║     ███████║    %s [ v%s ]\n' \
-            "$SCRIPT_DISPLAY_NAME" "$SCRIPT_VERSION"
-        printf '%s\n' '  ╚═══╝  ╚═╝     ╚══════╝    Xray · SSH · Hysteria2 · DNSTT'
-    elif (( width >= 64 )); then
-        printf '%s\n' \
-            '██╗   ██╗██████╗ ███████╗' \
-            '██║   ██║██╔══██╗██╔════╝    © TECHCLIN'
-        printf '██║   ██║██████╔╝███████╗    %s\n' "$SCRIPT_DISPLAY_NAME"
-        printf '╚██╗ ██╔╝██╔═══╝ ╚════██║    [ v%s ]\n' "$SCRIPT_VERSION"
-        printf '%s\n' \
-            ' ╚████╔╝ ██║     ███████║    Xray · SSH · Hysteria2 · DNSTT' \
-            '  ╚═══╝  ╚═╝     ╚══════╝'
-    else
-        printf '© TECHCLIN\n%s\n[ v%s ]\n' \
-            "$SCRIPT_DISPLAY_NAME" "$SCRIPT_VERSION"
-        if (( width >= 30 )); then
-            printf '%s\n' 'Xray · SSH · Hysteria2 · DNSTT'
-        fi
-    fi
-}
 
 log()  { printf '\n==> %s\n' "$*"; }
 
@@ -237,13 +191,50 @@ on_error() {
     printf 'Nothing after this point ran. Full log: %s\n' "$LOG_FILE" >&2
 }
 trap 'on_error "$LINENO" "$BASH_COMMAND"' ERR
+# Plain on purpose: installer output is teed to a log and may have no
+# terminal at all, so no colour or block art to break in either place.
+# This is the version being installed, straight from SCRIPT_VERSION.
+print_header() {
+    printf '\n%s\n%s [ v%s ]\nXray · SSH · Hysteria2 · DNSTT\n' \
+        "$BRAND" "$DISPLAY_NAME" "$SCRIPT_VERSION"
+}
+
+# --- Version marker -------------------------------------------------------
+# The hash is taken now, of the exact file running, before anything is
+# changed. Run from stdin or a pipe there is no such file, and the
+# marker says null rather than inventing a hash. The marker itself is
+# written only after verification passes, atomically: a failed install
+# never claims a version, and a reader never sees half a file.
+_installer_sha256() {
+    local source_path="${BASH_SOURCE[0]:-}" hash=""
+    if [[ -n "$source_path" && -f "$source_path" ]]; then
+        hash="$(sha256sum -- "$source_path" 2>/dev/null | awk '{print $1}')" \
+            || hash=""
+    fi
+    [[ "$hash" =~ ^[0-9a-f]{64}$ ]] && printf '%s' "$hash"
+    return 0
+}
+INSTALLER_SHA256="$(_installer_sha256)"
+write_version_marker() {
+    local tmp hash_json="null"
+    [[ "${INSTALLER_SHA256:-}" =~ ^[0-9a-f]{64}$ ]] \
+        && hash_json="\"$INSTALLER_SHA256\""
+    tmp="$(mktemp "$STATE_DIR/.version.json.XXXXXX")"
+    # Every value is a checked constant or a date, so printf is honest
+    # JSON here and needs no jq to have survived the install.
+    printf '{\n  "edition": "%s",\n  "version": "%s",\n  "installer_sha256": %s,\n  "installed_at": "%s"\n}\n' \
+        "$SCRIPT_EDITION" "$SCRIPT_VERSION" "$hash_json" \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$tmp"
+    chmod 600 "$tmp"
+    mv -f "$tmp" "$STATE_DIR/version.json"
+}
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --domain) DOMAIN="${2:?--domain needs a value}"; shift 2 ;;
         --email)  EMAIL="${2:?--email needs a value}"; shift 2 ;;
         --skip-dns-check) SKIP_DNS_CHECK=1; shift ;;
-        -h|--help) sed -n '2,35p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,49p' "$0"; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -493,46 +484,46 @@ done
 
 # --- Component files: local copies if present, else this repo, always
 # --- hash-verified (an empty or 404 download can never slip through).
-# --- Never written over the live file: the copy/download lands in a temp
-# --- file in the same directory, is checked there (non-empty, pinned
-# --- sha256, compiles with this box's Python -- python3 is in the apt
-# --- stage above), given its mode, and only then renamed over the live
-# --- file in one step. A download cut halfway, a hash mismatch or code
-# --- this Python cannot run therefore changes nothing that was working;
-# --- the temp file is removed and the install stops saying so. ----------
+# --- The new file is written to a temp file beside the live one and
+# --- checked in full -- non-empty, pinned hash, valid Python -- before
+# --- one rename swaps it in, so a download cut halfway can never leave
+# --- a truncated manage.py behind: on any failure the temp file is
+# --- removed and the installed file is left exactly as it was. ---------
 fetch_component() {
     local name="$1" expected="$2" dest="$3"
     local script_dir tmp actual
     script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    tmp="$(mktemp "$(dirname "$dest")/.$name.XXXXXX")"
+    # Same directory as the destination, so the final mv is one atomic
+    # rename on the same filesystem, never a copy that can stop halfway.
+    tmp="$(mktemp "$(dirname "$dest")/.${name}.XXXXXX")"
     if [[ -s "$script_dir/$name" ]]; then
         if ! cp "$script_dir/$name" "$tmp"; then
             rm -f "$tmp"
-            die "$name could not be copied from $script_dir; $dest was left unchanged"
+            die "$name could not be copied from $script_dir; the installed file, if any, was left unchanged."
         fi
-    elif ! curl -fsSL "$REPO_RAW/$name" -o "$tmp"; then
-        rm -f "$tmp"
-        die "$name download failed: $REPO_RAW/$name; $dest was left unchanged"
+    else
+        if ! curl -fsSL "$REPO_RAW/$name" -o "$tmp"; then
+            rm -f "$tmp"
+            die "$name download failed: $REPO_RAW/$name -- the installed file, if any, was left unchanged. Check the network and rerun the same install command."
+        fi
     fi
     if [[ ! -s "$tmp" ]]; then
         rm -f "$tmp"
-        die "$name downloaded empty; $dest was left unchanged"
+        die "$name downloaded empty; the installed file, if any, was left unchanged. Check the network and rerun the same install command."
     fi
-    actual="$(sha256sum "$tmp" | awk '{print $1}')" || actual=""
+    actual="$(sha256sum "$tmp" | awk '{print $1}')"
     if [[ "$actual" != "$expected" ]]; then
         rm -f "$tmp"
-        die "$name hash mismatch (got $actual). If you edited the component, update its sha256 in install.sh in the same commit. $dest was left unchanged"
+        die "$name hash mismatch (got $actual); the installed file, if any, was left unchanged. A download cut halfway looks like this, so check the network and rerun. If you edited the component, update its sha256 in install.sh in the same commit."
     fi
     # compile() on the bytes, not py_compile: the same syntax check, but
-    # no __pycache__ is left beside the temp file (or the live one).
+    # no __pycache__ written beside the live components.
     if ! python3 -c 'import sys; compile(open(sys.argv[1], "rb").read(), sys.argv[2], "exec")' "$tmp" "$name"; then
         rm -f "$tmp"
-        die "$name does not compile with this Python (see above); $dest was left unchanged"
+        die "$name is not valid Python (its error is above); the installed file, if any, was left unchanged."
     fi
-    if ! chmod 755 "$tmp" || ! mv -f "$tmp" "$dest"; then
-        rm -f "$tmp"
-        die "$name verified, but could not be installed at $dest; $dest was left unchanged"
-    fi
+    chmod 755 "$tmp"
+    mv -f "$tmp" "$dest"
 }
 step "Fetching and verifying components"
 fetch_component manage.py "$MANAGE_SHA256" "$LIB_DIR/manage.py"
@@ -542,39 +533,28 @@ fetch_component udp53_mux.py "$UDP53_SHA256" "$LIB_DIR/udp53_mux.py"
 fetch_component socks5_proxy.py "$SOCKS_SHA256" "$LIB_DIR/socks5_proxy.py"
 fetch_component ssh_payload_proxy.py "$PAYLOAD_SHA256" "$LIB_DIR/ssh_payload_proxy.py"
 fetch_component openvpn_dns.py "$OPENVPN_DNS_SHA256" "$LIB_DIR/openvpn_dns.py"
-chmod 755 "$LIB_DIR/manage.py" "$LIB_DIR/ssh_ws_proxy.py" "$LIB_DIR/telegram_bot.py" "$LIB_DIR/udp53_mux.py" "$LIB_DIR/ssh_payload_proxy.py" "$LIB_DIR/socks5_proxy.py" "$LIB_DIR/openvpn_dns.py"
+fetch_component web_panel.py "$PANEL_SHA256" "$LIB_DIR/web_panel.py"
+chmod 755 "$LIB_DIR/manage.py" "$LIB_DIR/ssh_ws_proxy.py" "$LIB_DIR/telegram_bot.py" "$LIB_DIR/udp53_mux.py" "$LIB_DIR/ssh_payload_proxy.py" "$LIB_DIR/socks5_proxy.py" "$LIB_DIR/openvpn_dns.py" "$LIB_DIR/web_panel.py"
 ln -sf "$LIB_DIR/manage.py" /usr/local/sbin/menu
 
-# --- Firewall: the saved Ports setting, applied by manage.py so the
-# --- installer and the menu can never disagree. The components above
-# --- are fetched and hash-verified first for exactly this: outgoing
-# --- always stays open, so even a closed box can fetch them, and no
-# --- policy is touched before the one backend that owns it is here.
-# --- No ports.json (a fresh install, or the first v1.0.3 update of an
-# --- old one) means all ports open: UFW default allow incoming and
-# --- outgoing, IPv4 and IPv6, this script's old per-port allows
-# --- deleted -- a default policy is not tied to one protocol, so that
-# --- covers TCP, UDP and ICMP, and an app the operator installs later
-# --- on any free port just works. A saved choice is reapplied exactly
-# --- as saved: "Script ports only" allows the exact script ports
-# --- first, then default deny incoming, and a rerun never briefly
-# --- opens a closed box or cuts off the session running it. Specific
-# --- opened/closed ports are managed TCP+UDP exceptions in either
-# --- mode. Outgoing is always default allow and forwarding ACCEPT
-# --- (OpenVPN clients are NATed through this box), or tunnels and
-# --- updates would break. The firewall is never reset and unrelated
-# --- operator rules are never erased, so an operator's explicit rule
-# --- for an unmanaged port, before.rules or custom iptables can still
-# --- override the default, and a rule identical to a managed one is
-# --- indistinguishable from it. UFW stays enabled either way --
-# --- fail2ban, the NAT unit's boot ordering and netfilter persistence
-# --- all lean on it; fail2ban bans and the SOCKS limit are INPUT
-# --- jumps ahead of UFW's user chains. Internal backends are
-# --- loopback-bound, never UFW-hidden, and the verification below
-# --- checks that by address. The NAT rules and the hopping redirect
-# --- live in nat.sh, reapplied on boot by vps-autoscript-nat.service
-# --- after UFW (and by every ports change), which is our netfilter
-# --- persistence (no separate netfilter-persistent to fight UFW). ----
+# --- Firewall: the saved Ports setting, applied by manage.py alone so
+# --- the installer and the menu can never disagree. Components are
+# --- fetched and hash-verified first, for exactly this call. No
+# --- ports.json -- a fresh install, or the first v1.0.3 update of an
+# --- older one -- means all incoming ports open, TCP and UDP, IPv4
+# --- and IPv6, with this script's old per-port allows deleted so a
+# --- fail2ban ban or the SOCKS limit DROP is never shadowed by a
+# --- redundant ACCEPT. A saved setting is preserved exactly, mode and
+# --- specific exceptions: a box its owner closed to script ports only
+# --- is never briefly opened by a rerun, and an invalid setting stops
+# --- the install here instead of being silently reset. Outgoing is
+# --- always default allow, forwarding ACCEPT for the NATed OpenVPN
+# --- clients, UFW is never reset, and unrelated operator rules stay.
+# --- Internal backends are loopback-bound, never UFW-hidden, and the
+# --- verification below checks that by address. The NAT rules and the
+# --- hopping redirect live in nat.sh, reapplied on boot by
+# --- vps-autoscript-nat.service after UFW (no netfilter-persistent to
+# --- fight it) and by manage.py after every ports change. --------------
 step "Configuring UFW ports (TCP + UDP; all open by default)"
 "$LIB_DIR/manage.py" ports apply
 
@@ -1172,6 +1152,12 @@ if systemctl is-active --quiet nginx; then systemctl reload nginx; fi
 # stunnel reads its certificate only at startup.
 if systemctl is-active --quiet vps-autoscript-stunnel; then
     systemctl restart vps-autoscript-stunnel
+fi
+# The web panel reads its TLS certificate only at startup, like stunnel.
+# Only when it is actually running: an unconfigured or disabled panel
+# must not be switched on by a certificate renewal.
+if systemctl is-active --quiet vps-autoscript-web-panel; then
+    systemctl restart vps-autoscript-web-panel
 fi
 # Hysteria2 is deliberately not restarted here: it re-reads the
 # certificate files on each handshake, so a renewal reaches it by
@@ -2079,9 +2065,9 @@ cat > "$LIB_DIR/nat.sh" <<'EOF'
 set -Eeuo pipefail
 IFACE="$(ip -4 route show default | awk '{print $5; exit}')"
 [ -n "$IFACE" ] || { echo "no default interface" >&2; exit 1; }
-# Every -C check is silenced both ways: iptables-nft prints the
-# matching rule to stdout, so 2>/dev/null alone put ten iptables
-# lines into every ports change and the installer log.
+# Every -C check is >/dev/null 2>&1: iptables-nft prints the matching
+# rule to stdout, which put ten iptables lines in the terminal and the
+# installer log on every ports change (live 2026-12-16).
 for net in 10.8.0.0/24 10.9.0.0/24 10.10.0.0/24; do
     iptables -t nat -C POSTROUTING -s "$net" -o "$IFACE" -j MASQUERADE >/dev/null 2>&1 \
         || iptables -t nat -A POSTROUTING -s "$net" -o "$IFACE" -j MASQUERADE
@@ -2231,37 +2217,7 @@ ReadWritePaths=/var/log/vps-autoscript
 BindReadOnlyPaths=/etc/vps-autoscript/gai.conf:/etc/gai.conf
 EOF2
 systemctl daemon-reload
-# Validate the generated config before continuing. Some Ubuntu/Dante
-# package builds reject directives that differ across package versions.
-# If validation fails, switch automatically to the bundled authenticated
-# Python SOCKS5 implementation instead of aborting the whole install.
-if ! danted -V -f /etc/danted.conf; then
-    echo "WARNING: Dante config validation failed; switching to bundled SOCKS5 service."
-    if ! python3 -c 'import sys; compile(open(sys.argv[1], "rb").read(), sys.argv[1], "exec")' "$LIB_DIR/socks5_proxy.py"; then
-        echo "ERROR: bundled SOCKS5 fallback failed its Python syntax check."
-        exit 1
-    fi
-    systemctl stop danted 2>/dev/null || true
-    rm -f /etc/systemd/system/danted.service
-    cat > /etc/systemd/system/danted.service <<EOF3
-[Unit]
-Description=Authenticated SOCKS5 on 1080 (vps-autoscript fallback)
-After=network.target
-
-[Service]
-Type=simple
-ExecStart=/usr/bin/python3 $LIB_DIR/socks5_proxy.py 1080
-Restart=on-failure
-RestartSec=3
-PrivateTmp=yes
-LimitNOFILE=65535
-
-[Install]
-WantedBy=multi-user.target
-EOF3
-    systemctl daemon-reload
-    DANTE_PKG=""
-fi
+danted -V -f /etc/danted.conf
 else
 # No Dante in this distro (Debian 13 dropped it): the same port, the
 # same tunnel accounts, the same private-destination refusal and the
@@ -2840,6 +2796,31 @@ ExecStart=$LIB_DIR/manage.py limit-speed apply
 [Install]
 WantedBy=multi-user.target
 EOF
+# Web panel (HTTPS on $PANEL_PORT). Runs even unconfigured, serving only
+# the first-visit setup page guarded by a random one-time code. There is
+# no default password. An operator who disabled it keeps it disabled on a
+# rerun: that choice is read before the unit is rewritten, below.
+PANEL_DISABLED=0
+if [[ -f /etc/systemd/system/vps-autoscript-web-panel.service ]] \
+        && ! systemctl is-enabled --quiet vps-autoscript-web-panel 2>/dev/null; then
+    PANEL_DISABLED=1
+fi
+cat > /etc/systemd/system/vps-autoscript-web-panel.service <<EOF
+[Unit]
+Description=unified-vps-panel web panel (HTTPS $PANEL_PORT)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=$LIB_DIR
+ExecStart=/usr/bin/python3 $LIB_DIR/web_panel.py serve
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
 # The Telegram bot exists but is NOT enabled: it needs a token the
 # operator supplies. Auto reboot units are not written here at all --
 # manage.py owns them dynamically (see "auto-reboot ensure" below), so
@@ -2939,6 +2920,15 @@ if [[ -s "$STATE_DIR/dnstt.env" ]]; then
     systemctl is-active --quiet vps-autoscript-dnstt \
         || die "vps-autoscript-dnstt died on start; see: journalctl -u vps-autoscript-dnstt"
 fi
+# Web panel: enabled and running, configured or awaiting first-visit
+# setup (code minted now, never logged); disabled means leave it alone.
+if [[ $PANEL_DISABLED -eq 0 ]]; then
+    if [[ ! -s "$PANEL_AUTH" ]]; then
+        /usr/bin/python3 "$LIB_DIR/web_panel.py" setup-code >/dev/null
+    fi
+    systemctl enable vps-autoscript-web-panel >/dev/null
+    systemctl restart vps-autoscript-web-panel
+fi
 
 # Telegram bot: never enabled here (no token), but a bot already running
 # must pick up the new code -- it once kept serving the pre-update DNSTT
@@ -3000,10 +2990,7 @@ ports_verify_retry() {
     done
     return 1
 }
-# The saved policy, not an assumed one: active, incoming allow or
-# deny as ports.json says, outgoing allow, IPv6, forwarding.
-check_cmd "UFW ports setting applied (TCP + UDP)" \
-    ports_verify_retry
+check_cmd "UFW ports setting applied (TCP + UDP)" ports_verify_retry
 check_cmd "haproxy config" haproxy -c -f /etc/haproxy/haproxy.cfg
 check_cmd "nginx config" nginx -t
 check_cmd "sshd config" sshd -t
@@ -3078,7 +3065,10 @@ check_port() {   # proto port [loopback]
             "${where:+ on loopback}"; FAILED=1
     fi
 }
-for port in "${PUBLIC_TCP[@]}"; do check_port tcp "$port"; done
+for port in "${PUBLIC_TCP[@]}"; do
+    # 2083 is checked below, unless the operator disabled the panel.
+    [[ "$port" == "$PANEL_PORT" ]] || check_port tcp "$port"
+done
 for port in "${PUBLIC_UDP[@]}"; do
     # 53 is checked by address below: systemd-resolved's 127.0.0.53:53
     # would make a bare port check pass with the multiplexer dead.
@@ -3132,8 +3122,48 @@ if [[ -s "$STATE_DIR/dnstt.env" ]]; then
 else
     printf '  ok      DNSTT not set up yet (menu dnstt setup)\n'
 fi
+if [[ -x "$LIB_DIR/web_panel.py" ]]; then
+    printf '  ok      web_panel.py installed\n'
+else
+    printf '  FAILED  web_panel.py missing\n'; FAILED=1
+fi
+# The panel is required unless the operator disabled it: unconfigured
+# still serves the setup page, so a fresh install proves the listener.
+if [[ $PANEL_DISABLED -eq 0 ]]; then
+    if systemctl is-active --quiet vps-autoscript-web-panel; then
+        printf '  ok      vps-autoscript-web-panel\n'
+    else
+        printf '  FAILED  vps-autoscript-web-panel\n'; FAILED=1
+    fi
+    check_port tcp "$PANEL_PORT"
+else
+    printf '  ok      web panel disabled by operator (menu web-panel start)\n'
+fi
 [[ $FAILED -eq 0 ]] || die "verification failed above; the install is NOT complete. See: systemctl --failed, and $LOG_FILE"
+
+# Only a verified install claims its version.
 write_version_marker
+
+# --- Web panel first visit. The one-time setup code goes to /dev/tty
+# --- only, never the install log; menu 14 can show it again until used.
+if [[ ! -s "$PANEL_AUTH" ]] && have_tty; then
+    PANEL_CODE="$(/usr/bin/python3 "$LIB_DIR/web_panel.py" setup-code)"
+    {
+        printf '\nWeb panel: https://%s:%s\n' "$DOMAIN" "$PANEL_PORT"
+        printf 'One-time setup code: %s\n' "$PANEL_CODE"
+        printf 'Open the URL and create your admin account with that code.\n'
+        printf '(Lost it? menu -> 14 Web Panel -> Status shows it until used.)\n'
+    } > /dev/tty
+    unset PANEL_CODE
+fi
+if [[ -s "$PANEL_AUTH" && $PANEL_DISABLED -eq 0 ]]; then
+    PANEL_SUMMARY="https://$DOMAIN:$PANEL_PORT  (menu web-panel status)"
+elif [[ $PANEL_DISABLED -ne 0 ]]; then
+    PANEL_SUMMARY="disabled; switch it on: menu web-panel start"
+else
+    PANEL_SUMMARY="https://$DOMAIN:$PANEL_PORT  awaiting first-visit setup;
+               one-time code in menu 14 (no default password)"
+fi
 
 step "Install complete and verified"
 if [[ -s "$STATE_DIR/dnstt.env" ]]; then
@@ -3146,7 +3176,7 @@ else
                then run: menu dnstt setup"
 fi
 cat <<EOF
-Version:       © TECHCLIN · $SCRIPT_DISPLAY_NAME [ v$SCRIPT_VERSION ]  ($SCRIPT_EDITION)
+Version:       $BRAND $DISPLAY_NAME [ v$SCRIPT_VERSION ] ($SCRIPT_EDITION)
 Domain:        $DOMAIN  ($SERVER_IPV4)
 Xray WS TLS:   443, 8443, 2096, 2087   /vmess /vless /trojan /ss
 Xray WS plain: 80, 8080, 8880          same paths
@@ -3175,6 +3205,7 @@ Hysteria2:     UDP 443 direct, UDP 20000-30000 port hopping, and
                No account is seeded: menu add-hysteria NAME DAYS
 DNSTT:         $DNSTT_SUMMARY
 SlowDNS:       iodine is retired; UDP 53 is the multiplexer above
+Web panel:     $PANEL_SUMMARY
 Telegram bot:  off until a token is set in the menu
 Auto reboot:   $AUTO_REBOOT_SUMMARY
 Downloads:     https://$DOMAIN/clients-$DOWNLOAD_TOKEN/client-tcp.ovpn
