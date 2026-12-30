@@ -37,11 +37,12 @@ mapfile -t PATHS < <(
   } | tr '\0' '\n' | sed '/^$/d' | sort -u
 )
 
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+BACKUP_ROOT="$ROOT/.update-backups/$STAMP"
+mkdir -p "$BACKUP_ROOT"
 if (("${#PATHS[@]}" == 0)); then
   log "No tracked files need replacement."
 else
-  STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-  BACKUP_ROOT="$ROOT/.update-backups/$STAMP"
   mkdir -p "$BACKUP_ROOT"
   log "Backing up ${#PATHS[@]} changed tracked path(s) to $BACKUP_ROOT"
   for rel in "${PATHS[@]}"; do
