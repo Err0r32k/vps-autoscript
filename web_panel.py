@@ -3080,24 +3080,60 @@ def _bandwidth_html():
 
 
 def _fixupdate_confirm_text():
-    """Show the most recently recorded GitHub push in the confirmation modal."""
+    """Read FIXUPDATE metadata from the freshly fetched GitHub main branch."""
+    repo_url = "https://github.com/Err0r32k/vps-autoscript.git"
     candidates = [os.environ.get("VPS_AUTOSCRIPT_REPO_DIR", ""),
                   "/root/vps-autoscript",
                   os.path.dirname(os.path.abspath(manage.__file__))]
-    metadata = {}
+    repo = None
     for candidate in candidates:
-        path = os.path.join(candidate, "versionx.ver") if candidate else ""
-        try:
-            with open(path, "r", encoding="utf-8") as stream:
-                for line in stream:
-                    if "=" in line:
-                        key, value = line.rstrip().split("=", 1)
-                        if key in ("PUSH_COUNT", "LAST_PUSH_TH"):
-                            metadata[key] = value
-            if metadata:
-                break
-        except OSError:
+        if not candidate or not os.path.isdir(os.path.join(candidate, ".git")):
             continue
+        try:
+            remote = subprocess.run(
+                ["git", "-C", candidate, "remote", "get-url", "origin"],
+                capture_output=True, text=True, timeout=5, check=True
+            ).stdout.strip().rstrip("/")
+            if remote in (repo_url, repo_url[:-4]):
+                repo = os.path.realpath(candidate)
+                break
+        except (OSError, subprocess.SubprocessError):
+            continue
+
+    metadata_text = ""
+    if repo:
+        # Refresh the tracking ref so the popup never relies on an old local
+        # checkout/versionx.ver. This is read-only; the actual update still
+        # starts only after the user confirms Yes.
+        try:
+            subprocess.run(
+                ["git", "-C", repo, "fetch", "--quiet", "--prune",
+                 "origin", "main"],
+                capture_output=True, text=True, timeout=20, check=True
+            )
+            metadata_text = subprocess.run(
+                ["git", "-C", repo, "show", "origin/main:versionx.ver"],
+                capture_output=True, text=True, timeout=5, check=True
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            metadata_text = ""
+
+    # If GitHub cannot be reached, show the installed marker rather than
+    # silently substituting values from an unrelated directory.
+    if not metadata_text and repo:
+        try:
+            with open(os.path.join(repo, "versionx.ver"),
+                      "r", encoding="utf-8") as stream:
+                metadata_text = stream.read()
+        except OSError:
+            pass
+
+    metadata = {}
+    for line in metadata_text.splitlines():
+        if "=" in line:
+            key, value = line.strip().split("=", 1)
+            if key in ("PUSH_COUNT", "LAST_PUSH_TH"):
+                metadata[key] = value
     count = metadata.get("PUSH_COUNT", "Unknown")
     last = metadata.get("LAST_PUSH_TH", "Unknown")
     return (f"Last Update: {last} | Update No: #{count}. "
