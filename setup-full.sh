@@ -15,7 +15,11 @@ need_root() {
 
 install_manager() {
   [[ -s "$MANAGER_INSTALLER" ]] || {
-    echo "insiteVpn manager installer not found: $MANAGER_INSTALLER" >&2
+    echo "ERROR: required manager installer missing: $MANAGER_INSTALLER" >&2
+    exit 1
+  }
+  [[ -s "$ROOT/insite-openvpn-manager/manager.sh" ]] || {
+    echo "ERROR: required manager.sh missing or empty." >&2
     exit 1
   }
   bash "$MANAGER_INSTALLER"
@@ -45,8 +49,7 @@ candidates = [
 menu_path = next((os.path.realpath(p) for p in candidates
                   if p and os.path.isfile(os.path.realpath(p))), None)
 if not menu_path:
-    print("WARNING: core menu not found; insiteVpn installed, but option 16 was not added.")
-    sys.exit(0)
+    raise SystemExit("ERROR: core menu not found; refusing to report success or continue.")
 
 with open(menu_path, encoding="utf-8") as f:
     source = f.read()
@@ -102,6 +105,14 @@ except Exception:
 print("Main menu integration check: OK — option 16 insiteVpn Manager")
 PY
 
+  command -v menu >/dev/null 2>&1 || {
+    echo "ERROR: menu command missing after core installation." >&2
+    exit 1
+  }
+  /usr/local/bin/insite-vpn --help >/dev/null 2>&1 || {
+    echo "ERROR: insiteVpn Manager command failed its startup check." >&2
+    exit 1
+  }
   echo "insiteVpn Manager installation check: OK"
 }
 
@@ -112,6 +123,9 @@ run_full_install() {
   }
   # Preserve all arguments (for example --domain / --email) for the
   # existing, full-featured VPS-AUTOSCRIPT installer.
+  [[ -s "$INSTALLER" ]] || { echo "ERROR: install.sh missing or empty." >&2; exit 1; }
+  [[ -s "$MANAGER_INSTALLER" ]] || { echo "ERROR: manager installer missing or empty." >&2; exit 1; }
+  [[ -s "$ROOT/insite-openvpn-manager/manager.sh" ]] || { echo "ERROR: manager.sh missing or empty." >&2; exit 1; }
   bash "$INSTALLER" "$@"
   install_manager
 }
@@ -159,16 +173,28 @@ HELP
     ;;
   "")
     need_root
+    clear
     echo "========================================"
     echo "       insiteVpn VPS INSTALLER"
     echo "========================================"
-    echo " 1. Install / refresh complete VPS stack + insiteVpn Manager"
+    echo " 1. Install / continue setup and verify all stages"
     echo " 2. Open insiteVpn Manager (repair / diagnostics)"
     echo " 0. Exit"
     echo "========================================"
     read -r -p "Select menu: " choice
     case "$choice" in
-      1) run_full_install ;;
+      1)
+        run_full_install
+        clear
+        echo "========================================"
+        echo "       insiteVpn INSTALL SUCCESSFUL"
+        echo "========================================"
+        echo "Completed: core installer (19 stages) + manager + menu checks"
+        echo "All required files and commands verified."
+        echo "Press Enter to reboot VPS now (Ctrl+C to cancel)."
+        read -r _ </dev/tty
+        systemctl reboot
+        ;;
       2) install_manager; exec /usr/local/bin/insite-vpn ;;
       0) exit 0 ;;
       *) echo "Invalid selection."; exit 2 ;;
