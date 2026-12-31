@@ -28,7 +28,7 @@ diagnose(){
   ip -brief address || true
   echo "===== LISTENERS ====="; ss -lntup | grep -E ':(22|80|443|1194|1080|2083)\b' || true
   echo "===== WEB PANEL ====="; systemctl --no-pager --full status vps-autoscript-web-panel 2>&1 | head -24 || true
-  echo "===== WEB PANEL LISTENER ====="; ss -lntp | grep -E ':2083\\b' || true
+  echo "===== WEB PANEL LISTENER ====="; ss -lntp | grep -E ':2083\b' || true
   echo "===== OPENVPN SERVICES ====="; systemctl list-units --type=service --all | grep -i openvpn || true
   echo "===== OPENVPN PROCESSES ====="; pgrep -a openvpn || true
   echo "===== AUTH / KEEPALIVE SETTINGS ====="
