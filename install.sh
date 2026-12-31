@@ -58,7 +58,15 @@
 
 set -Eeuo pipefail
 
-REPO_RAW="${VPS_AUTOSCRIPT_RAW:-https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main}"
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+CONFIG_FILE="${VPS_AUTOSCRIPT_CONFIG:-$ROOT_DIR/configsetup.config}"
+[[ -s "$CONFIG_FILE" ]] || { echo "ERROR: configsetup.config is required: $CONFIG_FILE" >&2; exit 1; }
+# shellcheck disable=SC1090
+source "$CONFIG_FILE"
+for key in Vpndomian vpnname powerby usergit reponame sriptkeyname; do
+    [[ -n "${!key:-}" ]] || { echo "ERROR: configsetup.config missing value: $key" >&2; exit 1; }
+done
+REPO_RAW="${VPS_AUTOSCRIPT_RAW:-https://raw.githubusercontent.com/$usergit/$reponame/main}"
 # The one place this edition's version is written (see RELEASING.md).
 # manage.py reads these two lines back out of a downloaded installer
 # before offering it, so keep them exactly this shape, once each.
@@ -67,8 +75,8 @@ SCRIPT_VERSION="1.0.10"
 # Display names only, mirrored from manage.py because this header runs
 # before any component is fetched. SCRIPT_EDITION and every state,
 # service, file, unit and environment name are unchanged.
-BRAND="insiteVpn · Err0r32K"
-DISPLAY_NAME="Powered by ArmX1337"
+BRAND="${vpnname} · ${usergit}"
+DISPLAY_NAME="Powered by ${powerby}"
 # sha256 of the component files in this repo; update these in the same
 # commit whenever manage.py, ssh_ws_proxy.py, ssh_payload_proxy.py,
 # telegram_bot.py, udp53_mux.py, web_panel.py, socks5_proxy.py or
