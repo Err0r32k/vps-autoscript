@@ -49,8 +49,7 @@ remove_project_backups() {
   local dir="$1"
   [[ -d "$dir" ]] || return 0
   echo "ลบไฟล์ backup ของโปรเจกต์ใน: $dir"
-  find "$dir" -type f \\
-    \\( -name '*.back' -o -name '*.back.*' \\\) -print -delete
+  find "$dir" -type f \( -name '*.back' -o -name '*.back.*' \) -print -delete
   # Timestamped updater snapshots are also project-owned and are removed.
   if [[ -d "$dir/.update-backups" ]]; then
     rm -rf -- "$dir/.update-backups"
