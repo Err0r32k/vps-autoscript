@@ -7085,9 +7085,11 @@ def _remove(path):
 
 def uninstall(state, yes=False):
     if not yes:
-        die("uninstall deletes every account, the state file and this "
-            "project's configs and units. Packages stay installed and root "
-            "SSH is left alone. Re-run with --yes if that is what you want")
+        die("FULL CLEAN removes this project's services, VPN packages, "
+            "accounts, configs, certificates, logs and caches. OpenSSH "
+            "server and port 22 are preserved. Re-run with --yes to confirm")
+    # Stop every unit first. Never stop or purge OpenSSH: port 22 is the
+    # administrator's recovery path and must remain available.
     for unit in OUR_UNITS:
         if TEST_MODE or unit_exists(unit):
             system_run(["systemctl", "disable", "--now", unit], check=False)
@@ -7095,32 +7097,23 @@ def uninstall(state, yes=False):
         if acct["name"] != "root":
             system_run(["userdel", acct["name"]], check=False)
             print(f"removed tunnel user {acct['name']}")
+
     for name in os.listdir(SYSTEMD_DIR) if os.path.isdir(SYSTEMD_DIR) else ():
         if name.startswith(("vps-autoscript", "ssh-ws.", "ovpn-ws.",
                             "badvpn-udpgw")):
             _remove(os.path.join(SYSTEMD_DIR, name))
-    # Our own SOCKS5 unit exists only where the distro has no Dante
-    # (Debian 13); remove exactly that file, identified by what it
-    # runs, never a distro unit at another path.
-    try:
-        with open(os.path.join(SYSTEMD_DIR, "danted.service"),
-                  encoding="utf-8") as fh:
-            if "socks5_proxy.py" in fh.read():
-                _remove(os.path.join(SYSTEMD_DIR, "danted.service"))
-    except OSError:
-        pass
-    # Our own Dropbear unit exists only where the distro packaged
-    # none (before Debian 12); remove exactly that marked file.
-    try:
-        with open(os.path.join(SYSTEMD_DIR, "dropbear.service"),
-                  encoding="utf-8") as fh:
-            if "vps-autoscript: distro Dropbear" in fh.read():
-                _remove(os.path.join(SYSTEMD_DIR, "dropbear.service"))
-    except OSError:
-        pass
-    # OpenSSH before 8.2 (Debian 10) has no Include, so the installer
-    # put its sshd block between markers in sshd_config itself; strip
-    # exactly that block, leaving the rest of the file as found.
+    for unit_name, marker in (("danted.service", "socks5_proxy.py"),
+                              ("dropbear.service", "vps-autoscript: distro Dropbear")):
+        unit_path = os.path.join(SYSTEMD_DIR, unit_name)
+        try:
+            with open(unit_path, encoding="utf-8") as fh:
+                if marker in fh.read():
+                    _remove(unit_path)
+        except OSError:
+            pass
+
+    # Remove only the installer-owned sshd block; leave the base OpenSSH
+    # package, host keys, main configuration and port 22 intact.
     try:
         with open("/etc/ssh/sshd_config", encoding="utf-8") as fh:
             lines = fh.read().splitlines(keepends=True)
@@ -7140,58 +7133,75 @@ def uninstall(state, yes=False):
             print("removed the vps-autoscript block from sshd_config")
     except OSError:
         pass
-    # HAProxy's config is a package file the installer replaced; only take
-    # it away when it is recognisably ours.
     try:
         with open("/etc/haproxy/haproxy.cfg", encoding="utf-8") as fh:
             if "vps-autoscript" in fh.read():
                 _remove("/etc/haproxy/haproxy.cfg")
     except OSError:
         pass
-    for path in OWN_PATHS + [XRAY_CONFIG, ETC_DIR]:
+
+    for path in OWN_PATHS + [XRAY_CONFIG, ETC_DIR, "/etc/letsencrypt",
+                             "/var/log/vps-autoscript",
+                             "/var/log/vps-autoscript-install.log",
+                             "/var/cache/vps-autoscript",
+                             "/var/backups/vps-autoscript"]:
         _remove(path)
     menu = "/usr/local/sbin/menu"
     if os.path.islink(menu) and "vps-autoscript" in os.readlink(menu):
         _remove(menu)
+
     if not TEST_MODE and shutil.which("iptables"):
-        # Best effort, and only our exact redirect: the installer's rule
-        # may be absent, already gone, or spelled with an interface, and
-        # none of that should stop an uninstall. UFW rules are left as
-        # they are, as they always have been here, because a port the
-        # operator opened themselves is not ours to close.
         redirects = (
             ["iptables", "-t", "nat", "-D", "PREROUTING", "-p", "udp",
-             "-m", "addrtype", "--dst-type", "LOCAL",
-             "--dport", "20000:30000", "-j", "REDIRECT",
-             "--to-ports", "443"],
-            # The broader spelling older installs used.
+             "-m", "addrtype", "--dst-type", "LOCAL", "--dport", "20000:30000",
+             "-j", "REDIRECT", "--to-ports", "443"],
             ["iptables", "-t", "nat", "-D", "PREROUTING", "-p", "udp",
-             "--dport", "20000:30000", "-j", "REDIRECT",
-             "--to-ports", "443"])
+             "--dport", "20000:30000", "-j", "REDIRECT", "--to-ports", "443"])
         for rule in redirects:
             for _ in range(10):
                 if subprocess.run(rule, capture_output=True).returncode:
                     break
                 print("removed the UDP 20000:30000 -> 443 redirect")
+
+    # Purge VPN/project packages only. openssh-server, openssh-client,
+    # systemd, networking, cron, rsyslog and other base OS packages are
+    # deliberately excluded so the machine remains administrable.
+    vpn_packages = (
+        "nginx", "haproxy", "openvpn", "stunnel4", "dante-server",
+        "dropbear", "iodine", "fail2ban", "chrony", "haveged", "vnstat",
+        "rclone", "easy-rsa", "certbot", "python3-certbot-nginx")
+    if not TEST_MODE and shutil.which("apt-get"):
+        installed = []
+        for package in vpn_packages:
+            probe = subprocess.run(
+                ["dpkg-query", "-W", "-f=${{db:Status-Abbrev}}", package],
+                capture_output=True, text=True)
+            if probe.returncode == 0 and probe.stdout.startswith("ii"):
+                installed.append(package)
+        if installed:
+            print("Purging VPN packages: " + ", ".join(installed))
+            subprocess.run(["apt-get", "purge", "-y", "--no-install-recommends",
+                            *installed], check=False)
+        subprocess.run(["apt-get", "autoremove", "-y", "--purge"], check=False)
+        subprocess.run(["apt-get", "clean"], check=False)
+        for cache_path in ("/var/lib/apt/lists/partial",
+                           "/var/cache/apt/archives/partial"):
+            _remove(cache_path)
+
     system_run(["systemctl", "daemon-reload"], check=False)
     if not TEST_MODE and shutil.which("sshd"):
-        # Our drop-in is gone; prove the remaining config is valid before
-        # reloading, so root SSH can never be the casualty of an uninstall.
         if subprocess.run(["sshd", "-t"]).returncode == 0:
-            # Socket mode needs the socket restarted to drop our extra
-            # ports (daemon-reload above already reran the generator);
-            # a service reload alone would leave 2222/2223 listening.
-            socket = subprocess.run(
+            socket_mode = subprocess.run(
                 ["systemctl", "is-enabled", "--quiet", "ssh.socket"],
                 capture_output=True).returncode == 0
-            system_run(["systemctl", "restart", "ssh.socket"] if socket
+            system_run(["systemctl", "restart", "ssh.socket"] if socket_mode
                        else ["systemctl", "reload", "ssh"], check=False)
+            print("OpenSSH preserved; verify port 22 before closing this session")
         else:
-            print("sshd -t failed without our drop-in, so SSH was NOT "
-                  "reloaded; fix /etc/ssh/sshd_config before you log out")
-    print("unified-vps-panel removed. Packages (nginx, HAProxy, Xray, "
-          "OpenVPN, Dropbear and the rest), the TLS certificate under "
-          "/etc/letsencrypt and any backups were left in place on purpose")
+            print("sshd -t failed; SSH was NOT reloaded. Keep this session open")
+    print("FULL CLEAN completed. Project/VPN services, packages, configs, "
+          "certificates, project logs and caches were removed. OpenSSH and "
+          "port 22 were preserved; review custom firewall rules separately.")
 
 
 # --------------------------------------------------------------------------
