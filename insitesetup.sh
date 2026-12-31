@@ -3,9 +3,10 @@
 # Usage: curl -fsSL https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/insitesetup.sh | sudo bash
 set -Eeuo pipefail
 
-REPO="https://github.com/Err0r32k/vps-autoscript.git"
+REPO_OWNER="${REPO_OWNER:-Err0r32K}"
+REPO_NAME="${REPO_NAME:-vps-autoscript}"
 BRANCH="main"
-DOMAIN="insite.armx1337.site"
+DOMAIN=""
 EMAIL="${EMAIL:-}"
 WORK="$(mktemp -d -t insitevpn-setup.XXXXXX)"
 cleanup() {
