@@ -51,9 +51,9 @@ jobs:
           commit = os.environ.get("PUSH_COMMIT", "unknown")
 
           path.write_text(
-              f"PUSH_COUNT={count}\\n"
-              f"LAST_PUSH_UTC={pushed_at}\\n"
-              f"LAST_COMMIT={commit}\\n",
+              f"PUSH_COUNT={count}\n"
+              f"LAST_PUSH_UTC={pushed_at}\n"
+              f"LAST_COMMIT={commit}\n",
               encoding="utf-8",
           )
           PY
