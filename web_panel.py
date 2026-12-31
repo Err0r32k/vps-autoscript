@@ -61,6 +61,7 @@ import shutil
 import shlex
 import socket
 import ssl
+import subprocess
 import string
 import sys
 import tempfile
