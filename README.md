@@ -235,7 +235,7 @@ chmod +x uninstall.sh
 sudo bash uninstall.sh
 ```
 
-The script displays the removal scope and asks you to type `DELETE` before proceeding. It is designed to preserve OpenSSH and SSH TCP/22, including host keys. Afterward, verify SSH access before closing the session. The uninstall log is written to `/root/vps-autoscript-uninstall.log`. The uninstaller then reloads systemd, restarts OpenSSH, and asks whether to reboot the VPS.
+The script displays the removal scope and asks you to type `DELETE` before proceeding. It removes project backup artifacts too, including adjacent `*.back` and timestamped `*.back.*` files (such as `versionx.ver.back.*` and `web_panel.py.back.*`) plus the project's `.update-backups` folder in `/root/vps-autoscript`. Cleanup is limited to the known project checkout and installed project directory; unrelated system or personal files are not swept. It is designed to preserve OpenSSH and SSH TCP/22, including host keys. Afterward, verify SSH access before closing the session. The uninstall log is written to `/root/vps-autoscript-uninstall.log`. The uninstaller then reloads systemd, restarts OpenSSH, and asks whether to reboot the VPS.
 
 [View uninstall.sh on GitHub](https://github.com/Err0r32k/vps-autoscript/blob/main/uninstall.sh) · [Download raw uninstall.sh](https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/uninstall.sh)
 
