@@ -59,7 +59,11 @@
 set -Eeuo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-CONFIG_FILE="${VPS_AUTOSCRIPT_CONFIG:-$ROOT_DIR/configsetup.config}"
+CONFIG_FILE="${VPS_AUTOSCRIPT_CONFIG:-}"
+if [[ -z "$CONFIG_FILE" && -s /etc/vps-autoscript/configsetup.config ]]; then
+    CONFIG_FILE="/etc/vps-autoscript/configsetup.config"
+fi
+[[ -n "$CONFIG_FILE" ]] || CONFIG_FILE="$ROOT_DIR/configsetup.config"
 [[ -s "$CONFIG_FILE" ]] || { echo "ERROR: configsetup.config is required: $CONFIG_FILE" >&2; exit 1; }
 # shellcheck disable=SC1090
 source "$CONFIG_FILE"
@@ -270,6 +274,11 @@ if [[ "$(uname -m)" != "x86_64" ]]; then
 fi
 
 mkdir -p "$(dirname "$LOG_FILE")" "$STATE_DIR" "$LIB_DIR"
+# Keep the operator's shared config outside the Git checkout so updates
+# cannot replace local settings. Never overwrite an existing VPS config.
+if [[ ! -s "$STATE_DIR/configsetup.config" ]]; then
+    install -m 600 "$CONFIG_FILE" "$STATE_DIR/configsetup.config"
+fi
 # 0751: nginx workers may traverse to the downloads directory (which has
 # its own group), but nobody can list the state directory, and the state
 # file, token and keys inside keep their own tight modes.
