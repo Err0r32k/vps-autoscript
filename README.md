@@ -68,7 +68,7 @@ Run this single command on a fresh root VPS. The bootstrap is preconfigured for 
 curl -fsSL https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/setup.sh | sudo bash
 ```
 
-The bootstrap downloads `setup-full.sh`, `install.sh`, the insiteVpn Manager installer and all required repository components from the same GitHub branch. SSH TCP/22 is retained by the underlying installer. The temporary archive and extracted setup files are removed when the bootstrap exits; installed services, configuration and logs are retained.
+The bootstrap downloads `setup-full.sh`, `install.sh`, the insiteVpn Manager installer and all required repository components from the same GitHub branch. SSH TCP/22 is retained by the underlying installer. The temporary archive and extracted setup files are removed when the bootstrap exits; installed services, configuration and logs are retained. After installation, the script reloads systemd, restarts OpenSSH, then asks whether to reboot the VPS so all installed services start cleanly.
 
 
 ## Manage it — open and use the menu
@@ -235,7 +235,7 @@ chmod +x uninstall.sh
 sudo bash uninstall.sh
 ```
 
-The script displays the removal scope and asks you to type `DELETE` before proceeding. It is designed to preserve OpenSSH and SSH TCP/22, including host keys. Afterward, verify SSH access before closing the session. The uninstall log is written to `/root/vps-autoscript-uninstall.log`.
+The script displays the removal scope and asks you to type `DELETE` before proceeding. It is designed to preserve OpenSSH and SSH TCP/22, including host keys. Afterward, verify SSH access before closing the session. The uninstall log is written to `/root/vps-autoscript-uninstall.log`. The uninstaller then reloads systemd, restarts OpenSSH, and asks whether to reboot the VPS.
 
 [View uninstall.sh on GitHub](https://github.com/Err0r32k/vps-autoscript/blob/main/uninstall.sh) · [Download raw uninstall.sh](https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/uninstall.sh)
 
