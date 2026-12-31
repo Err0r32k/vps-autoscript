@@ -169,6 +169,24 @@ for name in "${FILES[@]}"; do
   log "Installed component: $name"
 done
 
+# Deploy the separately installed insiteVpn Manager when it is present.
+# FIXUPDATE must update the child menu program as well as the core stack.
+if [[ -x /usr/local/bin/insite-vpn ]]; then
+  manager_source="$ROOT/insite-openvpn-manager/manager.sh"
+  manager_live="/usr/local/lib/insite-openvpn-manager/manager.sh"
+  [[ -s "$manager_source" ]] || die "Required insiteVpn Manager source missing: $manager_source"
+  bash -n "$manager_source" || die "Manager syntax validation failed; installed Manager was left unchanged."
+  install -d /usr/local/lib/insite-openvpn-manager
+  if [[ -e "$manager_live" || -L "$manager_live" ]]; then
+    cp -a -- "$manager_live" "$manager_live.back" || die "Could not back up installed insiteVpn Manager."
+  fi
+  manager_tmp="/usr/local/lib/insite-openvpn-manager/.manager.sh.update.$"
+  install -m 750 "$manager_source" "$manager_tmp" || die "Could not stage insiteVpn Manager."
+  bash -n "$manager_tmp" || { rm -f "$manager_tmp"; die "Staged insiteVpn Manager syntax validation failed."; }
+  mv -f -- "$manager_tmp" "$manager_live" || die "Could not activate updated insiteVpn Manager."
+  log "Updated component: insiteVpn Manager"
+fi
+
 # Re-apply the optional insiteVpn Manager entry after core files are deployed.
 # The entry is intentionally a post-install integration, so FIXUPDATE must
 # restore it after git reset replaces manage.py with the clean repository copy.
