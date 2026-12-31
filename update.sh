@@ -189,7 +189,7 @@ if [[ -x /usr/local/bin/insite-vpn ]]; then
     fi
     cp -a -- "$manager_live" "$manager_backup" || die "Could not back up installed insiteVpn Manager."
   fi
-  manager_tmp="/usr/local/lib/insite-openvpn-manager/.manager.sh.update.$"
+  manager_tmp="$(mktemp /usr/local/lib/insite-openvpn-manager/.manager.sh.update.XXXXXX)"
   install -m 750 "$manager_source" "$manager_tmp" || die "Could not stage insiteVpn Manager."
   bash -n "$manager_tmp" || { rm -f "$manager_tmp"; die "Staged insiteVpn Manager syntax validation failed."; }
   mv -f -- "$manager_tmp" "$manager_live" || die "Could not activate updated insiteVpn Manager."
