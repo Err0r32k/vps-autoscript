@@ -52,9 +52,10 @@ EOF
   fi
 }
 die() { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 CONFIG_FILE="${VPS_AUTOSCRIPT_CONFIG:-}"
 [[ -n "$CONFIG_FILE" ]] || CONFIG_FILE="/etc/vps-autoscript/configsetup.config"
-[[ -s "$CONFIG_FILE" ]] || CONFIG_FILE="$PWD/configsetup.config"
+[[ -s "$CONFIG_FILE" ]] || CONFIG_FILE="$ROOT/configsetup.config"
 [[ -s "$CONFIG_FILE" ]] || die "Required configsetup.config is missing: $CONFIG_FILE"
 # shellcheck disable=SC1090
 source "$CONFIG_FILE"
@@ -63,7 +64,6 @@ for key in Vpndomian vpnname powerby usergit reponame sriptkeyname; do
 done
 REPO_URL="https://github.com/$usergit/$reponame.git"
 BRANCH="main"
-ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 cd "$ROOT"
 
 log() { printf '[UPDATE] %s\n' "$*"; }
