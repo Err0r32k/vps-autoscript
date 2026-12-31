@@ -4572,6 +4572,35 @@ class PanelHandler(BaseHTTPRequestHandler):
                                     stderr=subprocess.DEVNULL)
             if active.returncode == 0:
                 raise ValueError("Main Fixupdate is already running.")
+
+            # Match terminal FIXUPDATE: refresh origin/main before starting
+            # the updater, then compare local and remote commits. Do not read
+            # or display versionx.ver / PUSH_COUNT in the Web Panel.
+            fetch = subprocess.run(
+                ["git", "-C", repo, "fetch", "--prune", "origin", "main"],
+                capture_output=True, text=True, timeout=90)
+            if fetch.returncode:
+                detail = (fetch.stderr or fetch.stdout or "git fetch failed").strip()
+                raise ValueError("GitHub check failed; update was not started: "
+                                 + detail[:400])
+            local_head = subprocess.run(
+                ["git", "-C", repo, "rev-parse", "HEAD"],
+                capture_output=True, text=True, timeout=15, check=True
+            ).stdout.strip()
+            remote_head = subprocess.run(
+                ["git", "-C", repo, "rev-parse", "origin/main"],
+                capture_output=True, text=True, timeout=15, check=True
+            ).stdout.strip()
+            if local_head == remote_head:
+                update_note = "GitHub checked: already up to date. Running safe repair/check."
+            else:
+                behind = subprocess.run(
+                    ["git", "-C", repo, "rev-list", "--count",
+                     "HEAD..origin/main"],
+                    capture_output=True, text=True, timeout=15, check=True
+                ).stdout.strip()
+                update_note = f"GitHub checked: {behind} new commit(s) available. "
+
             command = "cd " + shlex.quote(repo) + " && exec /bin/bash " + shlex.quote(updater)
             result = subprocess.run(
                 ["systemd-run", "--no-block", "--unit=" + unit, "--collect",
@@ -4580,7 +4609,9 @@ class PanelHandler(BaseHTTPRequestHandler):
             if result.returncode:
                 raise ValueError((result.stderr or result.stdout or
                                   "systemd could not start Main Fixupdate").strip()[:500])
-            self.flash(session, "ok", "Main Fixupdate started. View progress with: journalctl -fu " + unit)
+            self.flash(session, "ok", update_note
+                       + " Main Fixupdate started. View progress with: journalctl -fu "
+                       + unit)
             return self.redirect("/system/tools/update-script")
         if tool_id == "update-script" and action == "check":
             return self.send_html(_update_check_page(
