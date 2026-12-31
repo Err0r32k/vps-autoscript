@@ -27,6 +27,8 @@ diagnose(){
   echo "===== OS / NETWORK ====="; . /etc/os-release; echo "$PRETTY_NAME"
   ip -brief address || true
   echo "===== LISTENERS ====="; ss -lntup | grep -E ':(22|80|443|1194|1080|2083)\b' || true
+  echo "===== WEB PANEL ====="; systemctl --no-pager --full status vps-autoscript-web-panel 2>&1 | head -24 || true
+  echo "===== WEB PANEL LISTENER ====="; ss -lntp | grep -E ':2083\\b' || true
   echo "===== OPENVPN SERVICES ====="; systemctl list-units --type=service --all | grep -i openvpn || true
   echo "===== OPENVPN PROCESSES ====="; pgrep -a openvpn || true
   echo "===== AUTH / KEEPALIVE SETTINGS ====="
@@ -76,6 +78,7 @@ TXT
     vnstat fail2ban chrony haveged cron
     vps-autoscript-hysteria vps-autoscript-udp53
     vps-autoscript-enforce.timer vps-autoscript-session-watch
+    vps-autoscript-web-panel
     vps-autoscript-prune.timer vps-autoscript-autobackup.timer
   )
   local u restarted=0 failed=0
