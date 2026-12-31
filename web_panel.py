@@ -3067,6 +3067,31 @@ def _bandwidth_html():
     return body
 
 
+def _fixupdate_confirm_text():
+    """Show the most recently recorded GitHub push in the confirmation modal."""
+    candidates = [os.environ.get("VPS_AUTOSCRIPT_REPO_DIR", ""),
+                  "/root/vps-autoscript",
+                  os.path.dirname(os.path.abspath(manage.__file__))]
+    metadata = {}
+    for candidate in candidates:
+        path = os.path.join(candidate, "versionx.ver") if candidate else ""
+        try:
+            with open(path, "r", encoding="utf-8") as stream:
+                for line in stream:
+                    if "=" in line:
+                        key, value = line.rstrip().split("=", 1)
+                        if key in ("PUSH_COUNT", "LAST_PUSH_TH"):
+                            metadata[key] = value
+            if metadata:
+                break
+        except OSError:
+            continue
+    count = metadata.get("PUSH_COUNT", "Unknown")
+    last = metadata.get("LAST_PUSH_TH", "Unknown")
+    return (f"Last Update: {last} | Update No: #{count}. "
+            "Do you want to run Main Fixupdate?")
+
+
 def _system_form(session, tool_id, inner, confirm=""):
     data = f' data-confirm="{e(confirm)}"' if confirm else ""
     return (f'<form method="post" action="/system/tools/{e(tool_id)}"{data}>'
@@ -3310,9 +3335,8 @@ def system_tool_page(session, state, tool_id):
                 + _system_form(
                     session, "update-script",
                     '<input type="hidden" name="action" value="main-fixupdate">'
-                    + field("Type FIXUPDATE to start", "confirm",
-                            required=True, attrs="autocomplete=off")
-                    + '<button class="btn primary">Run Main Fixupdate</button>')
+                    + '<button class="btn primary">Run Main Fixupdate</button>',
+                    confirm=_fixupdate_confirm_text())
                 + _update_nav_forms(session) + "</div>")
     elif tool_id == "uninstall":
         body = (f'<div class="card"><h2>⛔ What happens</h2>'
@@ -4541,8 +4565,6 @@ class PanelHandler(BaseHTTPRequestHandler):
                     password=password))
             return self.redirect(f"/system/secret/{record['id']}")
         if tool_id == "update-script" and action == "main-fixupdate":
-            if (form.get("confirm") or "").strip().upper() != "FIXUPDATE":
-                raise ValueError("Type FIXUPDATE exactly to confirm.")
             repo_url = "https://github.com/Err0r32k/vps-autoscript.git"
             candidates = [os.environ.get("VPS_AUTOSCRIPT_REPO_DIR", ""),
                           "/root/vps-autoscript",
