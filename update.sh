@@ -52,7 +52,9 @@ EOF
   fi
 }
 die() { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
-CONFIG_FILE="${VPS_AUTOSCRIPT_CONFIG:-$PWD/configsetup.config}"
+CONFIG_FILE="${VPS_AUTOSCRIPT_CONFIG:-}"
+[[ -n "$CONFIG_FILE" ]] || CONFIG_FILE="/etc/vps-autoscript/configsetup.config"
+[[ -s "$CONFIG_FILE" ]] || CONFIG_FILE="$PWD/configsetup.config"
 [[ -s "$CONFIG_FILE" ]] || die "Required configsetup.config is missing: $CONFIG_FILE"
 # shellcheck disable=SC1090
 source "$CONFIG_FILE"
