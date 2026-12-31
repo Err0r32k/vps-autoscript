@@ -54,7 +54,7 @@ if not menu_path:
 with open(menu_path, encoding="utf-8") as f:
     source = f.read()
 
-helper = '''def _insite_manager_menu(state):
+helper = r'''def _insite_manager_menu(state):
     """Open insiteVpn Manager as a child menu, then return here on exit."""
     executable = shutil.which("insite-vpn")
     if not executable:
@@ -88,21 +88,32 @@ if '("insiteVpn Manager", "repair · diagnose · status"' not in source:
         raise SystemExit("ERROR: Auto Reboot menu row not found; refusing partial integration.")
     source = source.replace(row, new_row, 1)
 
+# Validate the complete patched source before touching the live manager.
 compile(source, menu_path, "exec")
 mode = os.stat(menu_path).st_mode & 0o777
-fd, tmp = tempfile.mkstemp(prefix=".manage.py.", dir=os.path.dirname(menu_path))
+backup = menu_path + ".pre-insite-integration.bak"
+if not os.path.exists(backup):
+    shutil.copy2(menu_path, backup)
+fd, tmp = tempfile.mkstemp(prefix=".manage.py.", suffix=".new",
+                           dir=os.path.dirname(menu_path))
 try:
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(source)
     os.chmod(tmp, mode)
+    with open(tmp, "rb") as f:
+        compile(f.read(), tmp, "exec")
     os.replace(tmp, menu_path)
+    with open(menu_path, "rb") as f:
+        compile(f.read(), menu_path, "exec")
 except Exception:
     try:
         os.unlink(tmp)
     except OSError:
         pass
+    if os.path.isfile(backup):
+        shutil.copy2(backup, menu_path)
     raise
-print("Main menu integration check: OK — option 16 insiteVpn Manager")
+print("Main menu integration check: OK — insiteVpn Manager; Python syntax verified")
 PY
 
   command -v menu >/dev/null 2>&1 || {
