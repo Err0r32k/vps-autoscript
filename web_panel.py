@@ -341,13 +341,76 @@ class RateLimiter:
 
 
 class Sessions:
-    """Server-side sessions in memory. The cookie is only a random key;
-    the username, CSRF token, flashes and any shown-once password never
-    leave this process."""
+    """Server-side sessions. Authenticated sessions survive a service restart
+    through a root-only runtime file; bearer tokens never enter the browser
+    except as the existing HttpOnly cookie. One-time values are not persisted."""
 
     def __init__(self):
         self._data = {}
         self._lock = threading.Lock()
+        self._path = os.environ.get(
+            "VPS_AUTOSCRIPT_PANEL_SESSIONS",
+            "/run/vps-autoscript-web-panel-sessions.json")
+        self._load()
+
+    def _load(self):
+        try:
+            with open(self._path, "r", encoding="utf-8") as stream:
+                saved = json.load(stream)
+            now = time.time()
+            fingerprint = _auth_fingerprint()
+            if not isinstance(saved, dict):
+                return
+            for token, item in saved.items():
+                if (not isinstance(token, str) or len(token) < 32
+                        or not isinstance(item, dict)
+                        or not item.get("username")
+                        or item.get("auth") != fingerprint):
+                    continue
+                created, seen = float(item["created"]), float(item["seen"])
+                if (now - seen > SESSION_IDLE
+                        or now - created > SESSION_ABSOLUTE
+                        or created > now + 60 or seen > now + 60):
+                    continue
+                csrf = item.get("csrf")
+                if not isinstance(csrf, str) or len(csrf) < 32:
+                    continue
+                self._data[token] = {
+                    "username": str(item["username"]), "csrf": csrf,
+                    "created": created, "seen": seen, "flash": [],
+                    "once": {}, "auth": fingerprint}
+        except (OSError, ValueError, TypeError, KeyError):
+            return
+        self._save()
+
+    def _save(self):
+        """Atomically save only live authenticated sessions, mode 0600."""
+        now = time.time()
+        safe = {token: {key: session[key] for key in
+                        ("username", "csrf", "created", "seen", "auth")}
+                for token, session in self._data.items()
+                if session.get("username")
+                and now - session["seen"] <= SESSION_IDLE
+                and now - session["created"] <= SESSION_ABSOLUTE}
+        temp = None
+        try:
+            parent = os.path.dirname(self._path) or "."
+            os.makedirs(parent, mode=0o700, exist_ok=True)
+            fd, temp = tempfile.mkstemp(prefix=".web-panel-sessions-",
+                                        dir=parent)
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(safe, stream, separators=(",", ":"))
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temp, self._path)
+            temp = None
+        except OSError:
+            pass
+        finally:
+            if temp:
+                with contextlib.suppress(OSError):
+                    os.unlink(temp)
 
     def create(self, username=None):
         token = secrets.token_urlsafe(32)
@@ -358,6 +421,7 @@ class Sessions:
         with self._lock:
             self._prune(now)
             self._data[token] = session
+            self._save()
         return token, session
 
     def get(self, token):
@@ -373,17 +437,21 @@ class Sessions:
                     or (session["username"]
                         and session["auth"] != _auth_fingerprint())):
                 self._data.pop(token, None)
+                self._save()
                 return None
             session["seen"] = now
+            self._save()
             return session
 
     def drop(self, token):
         with self._lock:
             self._data.pop(token, None)
+            self._save()
 
     def drop_others(self, keep):
         with self._lock:
             self._data = {t: s for t, s in self._data.items() if t == keep}
+            self._save()
 
     def _prune(self, now):
         self._data = {t: s for t, s in self._data.items()
