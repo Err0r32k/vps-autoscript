@@ -12477,18 +12477,20 @@ def main_updater_menu():
         print(f"Info Error       : {latest_commit}")
     else:
         try:
-            push_time = datetime.datetime.strptime(
-                pushed_at, "%Y-%m-%dT%H:%M:%SZ").replace(
-                    tzinfo=datetime.timezone.utc)
-            local_push_time = push_time.astimezone()
-            print(f"Latest GitHub Push : {local_push_time.strftime('%Y-%m-%d %H:%M:%S %Z')}")
-            print(f"Latest Push (UTC)  : {pushed_at}")
+            bangkok_tz = datetime.timezone(datetime.timedelta(hours=7), "ICT")
+            push_time = datetime.datetime.fromisoformat(
+                pushed_at.replace("Z", "+00:00"))
+            thai_push_time = push_time.astimezone(bangkok_tz)
+            print(f"Latest GitHub Push : {thai_push_time.strftime('%Y-%m-%d %H:%M:%S')} (เวลาไทย)")
+            print(f"Latest Push (ICT)  : {thai_push_time.strftime('%Y-%m-%dT%H:%M:%S+07:00')}")
         except (TypeError, ValueError):
             print(f"Latest GitHub Push : {pushed_at}")
         print(f"Total Push Count   : {push_count}")
         print(f"Latest Commit      : {latest_commit[:12]}")
     print(f"Menu Run Number    : #{run_number}")
-    print(f"Menu Opened        : {current_time.strftime('%Y-%m-%d %H:%M:%S %Z')}")
+    bangkok_tz = datetime.timezone(datetime.timedelta(hours=7), "ICT")
+    thai_current_time = current_time.astimezone(bangkok_tz)
+    print(f"Menu Opened        : {thai_current_time.strftime('%Y-%m-%d %H:%M:%S')} (เวลาไทย)")
     # Fetch GitHub first so the operator sees the real remote state before confirming.
     print("\\nChecking GitHub main branch before confirmation...")
     try:
