@@ -62,7 +62,7 @@ Terminal menu and Telegram panel (domain and IP blurred):
 
 ## Configuration (required)
 
-Before running an installer, edit `configsetup.config`. All setup entrypoints validate and read this shared file. Fork owners should change `usergit` and `reponame` to their own GitHub repository, then update the bootstrap URL to point to that fork.
+Before running an installer, edit `configsetup.config`. All setup entrypoints validate and read this shared file. Fork owners should change `usergit` and `reponame` to their own GitHub repository, and change `REPO_OWNER` / `REPO_NAME` near the top of `insitesetup.sh` so the bootstrap can fetch that fork's config file.
 
 ```ini
 Vpndomian=insite.armx1337.site
