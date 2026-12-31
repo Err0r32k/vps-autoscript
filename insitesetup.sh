@@ -26,7 +26,7 @@ say "ตรวจสอบเครื่องมือพื้นฐาน: �
 say "ตรวจสอบโดเมนที่กำหนดไว้: $DOMAIN"
 say "ดาวน์โหลดไฟล์ติดตั้งและส่วนประกอบจาก GitHub..."
 ARCHIVE="$WORK/source.tar.gz"
-curl --fail --location --silent --show-error \
+curl --fail --location --silent --show-error --retry 3 --retry-all-errors --connect-timeout 15 \
   "https://codeload.github.com/Err0r32k/vps-autoscript/tar.gz/refs/heads/$BRANCH" \
   -o "$ARCHIVE"
 tar -xzf "$ARCHIVE" -C "$WORK"
