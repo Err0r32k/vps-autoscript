@@ -20,8 +20,12 @@ jobs:
       - name: Check shell syntax
         run: |
           bash -n install.sh
-          bash -n setup.sh
+          bash -n insitesetup.sh
+          bash -n setup-full.sh
           bash -n update.sh
+          bash -n uninstall.sh
+          bash -n insite-openvpn-manager/install.sh
+          bash -n insite-openvpn-manager/manager.sh
       - name: Compile Python sources
         run: |
           python -m compileall -q manage.py web_panel.py telegram_bot.py \
