@@ -5,7 +5,18 @@ set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 INSTALLER="$ROOT/install.sh"
 MANAGER_INSTALLER="$ROOT/insite-openvpn-manager/install.sh"
-REPO_RAW="https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main"
+CONFIG_FILE="${VPS_AUTOSCRIPT_CONFIG:-$ROOT/configsetup.config}"
+[[ -s "$CONFIG_FILE" ]] || { echo "ERROR: required config file missing: $CONFIG_FILE" >&2; exit 1; }
+# shellcheck disable=SC1090
+source "$CONFIG_FILE"
+for key in Vpndomian vpnname powerby usergit reponame sriptkeyname; do
+  [[ -n "${!key:-}" ]] || { echo "ERROR: configsetup.config missing value: $key" >&2; exit 1; }
+done
+[[ "$usergit" =~ ^[A-Za-z0-9-]+$ && "$reponame" =~ ^[A-Za-z0-9_.-]+$ ]] || {
+  echo "ERROR: invalid usergit/reponame in configsetup.config" >&2; exit 1;
+}
+REPO_RAW="https://raw.githubusercontent.com/$usergit/$reponame/main"
+
 
 # Recover missing/empty installer components from the repository.
 # Never create fake placeholders for executable code.
@@ -176,6 +187,7 @@ case "${1:-}" in
   install)
     need_root
     shift
+    [[ -s "$CONFIG_FILE" ]] || { echo "ERROR: configsetup.config is required." >&2; exit 1; }
     run_full_install "$@"
     ;;
   repair|manager)
