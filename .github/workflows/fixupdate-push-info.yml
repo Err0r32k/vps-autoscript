@@ -22,9 +22,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 1
+          fetch-depth: 0
 
-      - name: Update push metadata text file
+      - name: Update push metadata and preserve audit history
         env:
           PUSH_COMMIT: ${{ github.event.after }}
         run: |
@@ -32,6 +32,8 @@ jobs:
           from datetime import datetime, timezone, timedelta
           from pathlib import Path
           import os
+          import re
+          import subprocess
 
           path = Path("versionx.ver")
           values = {}
@@ -42,20 +44,65 @@ jobs:
                       values[key.strip()] = value.strip()
 
           try:
-              count = int(values.get("PUSH_COUNT", "0"))
+              before_count = int(values.get("PUSH_COUNT", "0"))
           except ValueError:
-              count = 0
-
-          count += 1
-          pushed_at = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%dT%H:%M:%S+07:00")
+              before_count = 0
+          after_count = before_count + 1
+          before_time = values.get("LAST_PUSH_TH", "unknown")
+          pushed_at = datetime.now(
+              timezone(timedelta(hours=7))
+          ).strftime("%Y-%m-%dT%H:%M:%S+07:00")
           commit = os.environ.get("PUSH_COMMIT", "unknown")
 
-          path.write_text(
-              f"PUSH_COUNT={count}\n"
-              f"LAST_PUSH_TH={pushed_at}\n"
-              f"LAST_COMMIT={commit}\n",
-              encoding="utf-8",
-          )
+          try:
+              files = subprocess.check_output(
+                  ["git", "show", "--pretty=format:", "--name-only", commit],
+                  text=True,
+              ).splitlines()
+              files = sorted({item.strip() for item in files if item.strip()})
+          except (subprocess.CalledProcessError, OSError):
+              files = []
+
+          try:
+              change = subprocess.check_output(
+                  ["git", "show", "-s", "--format=%s", commit],
+                  text=True,
+              ).strip()
+          except (subprocess.CalledProcessError, OSError):
+              change = "GitHub push"
+
+          # Keep prior HISTORY_n_* records, shifting them down one slot.
+          previous_history = []
+          for key, value in values.items():
+              match = re.fullmatch(r"HISTORY_(\\d+)_(.+)", key)
+              if match:
+                  previous_history.append((int(match.group(1)) + 1,
+                                            match.group(2), value))
+          previous_history.sort(key=lambda item: (item[0], item[1]))
+
+          lines = [
+              f"PUSH_COUNT={after_count}",
+              f"LAST_PUSH_TH={pushed_at}",
+              f"LAST_COMMIT={commit}",
+              "",
+              "# Push audit history (newest first)",
+              f"HISTORY_1_COUNT_BEFORE={before_count}",
+              f"HISTORY_1_COUNT_AFTER={after_count}",
+              f"HISTORY_1_TIME_BEFORE={before_time}",
+              f"HISTORY_1_TIME_AFTER={pushed_at}",
+              f"HISTORY_1_FILES={','.join(files) if files else 'unknown'}",
+              f"HISTORY_1_CHANGE={change.replace(chr(10), ' ')[:240]}",
+          ]
+          for number, field, value in previous_history:
+              lines.append(f"HISTORY_{number}_{field}={value}")
+
+          # Keep the metadata file compact while retaining the latest 50 pushes.
+          lines = lines[:10] + [
+              line for line in lines[10:]
+              if (m := re.match(r"HISTORY_(\\d+)_", line))
+              and int(m.group(1)) <= 50
+          ]
+          path.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
           PY
 
       - name: Commit metadata without triggering another count
