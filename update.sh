@@ -51,7 +51,14 @@ EOF
     fi
   fi
 }
-REPO_URL="https://github.com/Err0r32k/vps-autoscript.git"
+CONFIG_FILE="${VPS_AUTOSCRIPT_CONFIG:-$PWD/configsetup.config}"
+[[ -s "$CONFIG_FILE" ]] || die "Required configsetup.config is missing: $CONFIG_FILE"
+# shellcheck disable=SC1090
+source "$CONFIG_FILE"
+for key in Vpndomian vpnname powerby usergit reponame sriptkeyname; do
+  [[ -n "${!key:-}" ]] || die "configsetup.config missing value: $key"
+done
+REPO_URL="https://github.com/$usergit/$reponame.git"
 BRANCH="main"
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 cd "$ROOT"
