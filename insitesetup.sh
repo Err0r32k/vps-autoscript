@@ -59,6 +59,7 @@ systemctl is-active --quiet ssh || fail "OpenSSH ไม่ active หลัง�
 clear
 printf '\n========================================\n'
 printf '       insiteVpn INSTALL SUCCESSFUL\n'
+printf '          Power By ArmX1337\n'
 printf '========================================\n'
 printf 'Completed: core installer 19/19 stages + manager + final checks\n'
 printf 'Verified: menu, manager, SSH configuration and SSH service\n'
