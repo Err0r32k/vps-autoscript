@@ -8,6 +8,8 @@ LOG="/root/vps-autoscript-uninstall.log"
 MANAGE_INSTALLED="/usr/local/lib/vps-autoscript/manage.py"
 PROJECT_ROOT="/root/vps-autoscript"
 MANAGE_LOCAL="$PROJECT_ROOT/manage.py"
+WORK="$(mktemp -d -t insitevpn-uninstall.XXXXXX)"
+trap 'rm -rf -- "$WORK"' EXIT
 
 if [[ "${EUID}" -ne 0 ]]; then
   echo "กรุณารันด้วย root: sudo bash uninstall.sh" >&2
@@ -19,6 +21,16 @@ if [[ -s "$MANAGE_INSTALLED" ]]; then
   MANAGE="$MANAGE_INSTALLED"
 elif [[ -s "$MANAGE_LOCAL" ]]; then
   MANAGE="$MANAGE_LOCAL"
+else
+  # A partial/old checkout may be missing manage.py. Fetch the matching
+  # FULL CLEAN manager so menu option 19 can still remove installed services.
+  if command -v curl >/dev/null 2>&1; then
+    if curl -fsSL --connect-timeout 10 --max-time 120 \
+      "https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/manage.py" \
+      -o "$WORK/manage.py" && python3 -m py_compile "$WORK/manage.py"; then
+      MANAGE="$WORK/manage.py"
+    fi
+  fi
 fi
 
 echo "=============================================================="
@@ -37,8 +49,9 @@ echo "โฟลเดอร์/ไฟล์ที่จะลบ:"
 echo " - /root/vps-autoscript"
 echo " - /root/insite-openvpn-manager"
 echo " - /root/install.sh และ /root/install.sh.backup"
-echo " - /root/uninstall.sh และไฟล์ vps-autoscript-backup-*.json"
-echo " - ไฟล์ *.back และ *.back.* ภายในโฟลเดอร์โปรเจกต์"
+echo " - /root/uninstall.sh, /root/setup.sh และไฟล์ backup ของโปรเจกต์"
+echo " - /root/vps-autoscript-backup-*.json"
+echo " - ไฟล์ Python, setup scripts และ web_panel.py.back.* ภายใน repo"
 echo
 echo "จะเก็บ SSH server, SSH host keys และพอร์ต TCP/22 ไว้"
 echo "คำเตือน: การถอนระบบอาจตัดการเชื่อมต่อ VPN และลบข้อมูลถาวร"
@@ -65,7 +78,7 @@ for dir in "$PROJECT_ROOT" "/root/insite-openvpn-manager"; do
   fi
 done
 
-for file in /root/install.sh /root/install.sh.backup; do
+for file in /root/install.sh /root/install.sh.backup /root/setup.sh /root/setup.sh.back; do
   if [[ -f "$file" || -L "$file" ]]; then
     echo "ลบไฟล์: $file"
     rm -f -- "$file"
