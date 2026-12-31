@@ -138,7 +138,7 @@ FILES=(
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 for name in "${FILES[@]}"; do
   source_file="$ROOT/$name"
-  [[ -s "$source_file" ]] || continue
+  [[ -s "$source_file" ]] || die "Required component missing from repository checkout: $name. Update stopped; existing installed files were left unchanged."
   case "$name" in
     *.py) python3 -m py_compile "$source_file" || die "Python validation failed: $name" ;;
   esac
