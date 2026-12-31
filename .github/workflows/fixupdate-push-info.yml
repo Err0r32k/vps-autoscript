@@ -29,7 +29,7 @@ jobs:
           PUSH_COMMIT: ${{ github.event.after }}
         run: |
           python3 - <<'PY'
-          from datetime import datetime, timezone
+          from datetime import datetime, timezone, timedelta
           from pathlib import Path
           import os
 
@@ -47,12 +47,12 @@ jobs:
               count = 0
 
           count += 1
-          pushed_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          pushed_at = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%dT%H:%M:%S+07:00")
           commit = os.environ.get("PUSH_COMMIT", "unknown")
 
           path.write_text(
               f"PUSH_COUNT={count}\n"
-              f"LAST_PUSH_UTC={pushed_at}\n"
+              f"LAST_PUSH_TH={pushed_at}\n"
               f"LAST_COMMIT={commit}\n",
               encoding="utf-8",
           )
