@@ -178,7 +178,16 @@ if [[ -x /usr/local/bin/insite-vpn ]]; then
   bash -n "$manager_source" || die "Manager syntax validation failed; installed Manager was left unchanged."
   install -d /usr/local/lib/insite-openvpn-manager
   if [[ -e "$manager_live" || -L "$manager_live" ]]; then
-    cp -a -- "$manager_live" "$manager_live.back" || die "Could not back up installed insiteVpn Manager."
+    manager_backup="$manager_live.back"
+    if [[ -e "$manager_backup" || -L "$manager_backup" ]]; then
+      manager_backup="$manager_backup.$STAMP"
+      n=1
+      while [[ -e "$manager_backup" || -L "$manager_backup" ]]; do
+        manager_backup="$manager_live.back.$STAMP.$n"
+        ((n+=1))
+      done
+    fi
+    cp -a -- "$manager_live" "$manager_backup" || die "Could not back up installed insiteVpn Manager."
   fi
   manager_tmp="/usr/local/lib/insite-openvpn-manager/.manager.sh.update.$"
   install -m 750 "$manager_source" "$manager_tmp" || die "Could not stage insiteVpn Manager."
