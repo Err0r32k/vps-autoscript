@@ -97,7 +97,7 @@ jobs:
               lines.append(f"HISTORY_{number}_{field}={value}")
 
           # Keep the metadata file compact while retaining the latest 50 pushes.
-          lines = lines[:10] + [
+          lines = lines[:11] + [
               line for line in lines[10:]
               if (m := re.match(r"HISTORY_(\\d+)_", line))
               and int(m.group(1)) <= 50
