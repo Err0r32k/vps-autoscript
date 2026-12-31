@@ -5,7 +5,11 @@ set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 INSTALLER="$ROOT/install.sh"
 MANAGER_INSTALLER="$ROOT/insite-openvpn-manager/install.sh"
-CONFIG_FILE="${VPS_AUTOSCRIPT_CONFIG:-$ROOT/configsetup.config}"
+CONFIG_FILE="${VPS_AUTOSCRIPT_CONFIG:-}"
+if [[ -z "$CONFIG_FILE" && -s /etc/vps-autoscript/configsetup.config ]]; then
+  CONFIG_FILE="/etc/vps-autoscript/configsetup.config"
+fi
+[[ -n "$CONFIG_FILE" ]] || CONFIG_FILE="$ROOT/configsetup.config"
 [[ -s "$CONFIG_FILE" ]] || { echo "ERROR: required config file missing: $CONFIG_FILE" >&2; exit 1; }
 # shellcheck disable=SC1090
 source "$CONFIG_FILE"
