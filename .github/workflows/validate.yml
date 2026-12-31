@@ -56,6 +56,57 @@ jobs:
                       f"SHA256 mismatch for {filename}: expected {match.group(1)}, got {actual}")
               print(f"OK {filename}")
           PY
+      - name: Validate Dante configuration syntax on Ubuntu
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y dante-server
+          IFACE="$(ip -4 route show default | awk '{print $5; exit}')"
+          test -n "$IFACE"
+          cat > /tmp/vps-autoscript-danted.conf <<EOF
+          logoutput: stderr
+          internal: 0.0.0.0 port = 1080
+          external: $IFACE
+          udp.connectdst: no
+          timeout.io.udp: 600
+          timeout.connect: 5
+          socksmethod: pam.username none
+          clientmethod: none
+          user.privileged: root
+          user.unprivileged: nobody
+          client pass {
+              from: 0.0.0.0/0 to: 0.0.0.0/0
+              log: error
+          }
+          socks pass {
+              from: 0.0.0.0/0 to: 0.0.0.0/0
+              command: udpreply
+              socksmethod: none
+              log: connect
+          }
+          socks block {
+              from: 0.0.0.0/0 to: 127.0.0.0/8
+          }
+          socks block {
+              from: 0.0.0.0/0 to: 10.0.0.0/8
+          }
+          socks block {
+              from: 0.0.0.0/0 to: 172.16.0.0/12
+          }
+          socks block {
+              from: 0.0.0.0/0 to: 192.168.0.0/16
+          }
+          socks block {
+              from: 0.0.0.0/0 to: 169.254.0.0/16
+          }
+          socks pass {
+              from: 0.0.0.0/0 to: 0.0.0.0/0
+              command: connect udpassociate
+              socksmethod: pam.username
+              udp.portrange: 40000-40999
+              log: connect disconnect
+          }
+          EOF
+          sudo danted -V -f /tmp/vps-autoscript-danted.conf
       - name: Run targeted SOCKS5 installer regression tests
         run: python -m unittest discover -s tests -p 'test_install_socks_step.py' -v
       - name: Run existing full suite (informational)
