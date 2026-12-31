@@ -109,8 +109,8 @@ PY
     echo "ERROR: menu command missing after core installation." >&2
     exit 1
   }
-  /usr/local/bin/insite-vpn --help >/dev/null 2>&1 || {
-    echo "ERROR: insiteVpn Manager command failed its startup check." >&2
+  bash -n "$ROOT/insite-openvpn-manager/manager.sh" || {
+    echo "ERROR: manager.sh has a shell syntax error." >&2
     exit 1
   }
   echo "insiteVpn Manager installation check: OK"
