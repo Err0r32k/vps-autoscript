@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# insiteVpn FULL CLEAN uninstaller
+# Removes this project's VPN stack using the installed, tested manager.
+# OpenSSH and TCP/22 are intentionally preserved.
+set -Eeuo pipefail
+
+MANAGE="/usr/local/lib/vps-autoscript/manage.py"
+LOG="/root/vps-autoscript-uninstall.log"
+
+if [[ "${EUID}" -ne 0 ]]; then
+  echo "กรุณารันด้วย root: sudo bash uninstall.sh" >&2
+  exit 1
+fi
+
+if [[ ! -s "$MANAGE" ]]; then
+  echo "ไม่พบตัวจัดการที่ติดตั้งไว้: $MANAGE" >&2
+  echo "ไฟล์นี้ใช้ถอนการติดตั้งระบบ insiteVpn ที่ติดตั้งจาก repo นี้เท่านั้น" >&2
+  exit 1
+fi
+
+echo "=============================================================="
+echo " insiteVpn FULL CLEAN — Powered by ArmX1337"
+echo "=============================================================="
+echo "การถอนนี้จะลบ:"
+echo " - บริการและไฟล์คอนฟิก VPN ของ vps-autoscript"
+echo " - บัญชี tunnel ที่ระบบนี้สร้าง"
+echo " - แพ็กเกจ VPN ที่ระบบนี้ติดตั้ง รวม nginx/haproxy/openvpn ฯลฯ"
+echo " - ใบรับรอง Let's Encrypt, log และ cache ของโปรเจกต์"
+echo
+echo "จะเก็บไว้:"
+echo " - OpenSSH server, SSH host keys และการเข้าถึง SSH TCP/22"
+echo " - systemd, network stack และแพ็กเกจพื้นฐานของ Ubuntu"
+echo
+echo "คำเตือน: การเชื่อมต่อ VPN ทั้งหมดจะถูกตัด และข้อมูลบัญชี/คอนฟิก"
+echo "ของโปรเจกต์จะถูกลบถาวร โปรดดาวน์โหลด backup ก่อนถ้าต้องการเก็บไว้"
+echo
+read -r -p 'พิมพ์ DELETE เพื่อยืนยันการถอนทั้งหมด: ' answer
+if [[ "$answer" != "DELETE" ]]; then
+  echo "ยกเลิกแล้ว — ไม่มีการเปลี่ยนแปลง"
+  exit 0
+fi
+
+echo
+echo "เริ่ม FULL CLEAN..."
+python3 "$MANAGE" uninstall --yes 2>&1 | tee -a "$LOG"
+
+echo
+if command -v sshd >/dev/null 2>&1 && sshd -t; then
+  echo "ตรวจสอบ sshd config: OK"
+else
+  echo "คำเตือน: sshd -t ไม่ผ่าน กรุณาอย่าปิด SSH session ปัจจุบัน"
+  exit 1
+fi
+
+if systemctl is-active --quiet ssh; then
+  echo "OpenSSH service: active"
+elif systemctl is-active --quiet ssh.socket; then
+  echo "OpenSSH socket: active"
+else
+  echo "คำเตือน: ไม่พบ ssh/ssh.socket ที่ active — อย่าปิด session ปัจจุบัน"
+  exit 1
+fi
+
+echo "FULL CLEAN เสร็จแล้ว — OpenSSH และ port 22 ถูกเก็บไว้"
+echo "Uninstall log: $LOG"
