@@ -12448,10 +12448,15 @@ def main_updater_menu():
     print(f"Date / Time : {current_time.strftime('%Y-%m-%d %H:%M:%S %Z')}")
     print(f"Run Number  : #{run_number}")
     print("A backup is created before tracked project files are replaced.")
-    answer = _ask("Run FIXUPDATE now? [yes/no]", "no").strip().lower()
-    if answer not in ("yes", "y"):
-        print("Cancelled.")
-        return
+    while True:
+        answer = _ask("Run FIXUPDATE now? Type yes or no")
+        answer = answer.strip().lower()
+        if answer == "yes":
+            break
+        if answer == "no":
+            print("Cancelled.")
+            return
+        print("Please answer only yes or no.")
     result = subprocess.run(["bash", updater], cwd=repo)
     if result.returncode:
         print(f"Updater stopped with exit code {result.returncode}.")
