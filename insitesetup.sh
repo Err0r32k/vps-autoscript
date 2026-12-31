@@ -51,6 +51,17 @@ command -v menu >/dev/null 2>&1 || fail "ไม่พบคำสั่ง menu"
 [[ -x /usr/local/bin/insite-vpn ]] || fail "ไม่พบคำสั่ง insite-vpn"
 [[ -s /usr/local/lib/insite-openvpn-manager/manager.sh ]] || fail "manager.sh ไม่ถูกติดตั้ง"
 bash -n /usr/local/lib/insite-openvpn-manager/manager.sh || fail "manager.sh ที่ติดตั้งมี syntax error"
+MANAGE="/usr/local/lib/vps-autoscript/manage.py"
+[[ -s "$MANAGE" ]] || fail "ไม่พบ manage.py หลังติดตั้ง"
+python3 - "$MANAGE" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+try:
+    compile(p.read_bytes(), str(p), "exec")
+except Exception as exc:
+    raise SystemExit(f"manage.py syntax verification failed: {exc}")
+print("manage.py syntax verification: OK")
+PY
 say "ตรวจสอบ SSH TCP/22 ก่อนรีสตาร์ท"
 sshd -t || fail "sshd config ไม่ผ่าน หยุดก่อนรีสตาร์ทเพื่อป้องกัน SSH หลุด"
 systemctl daemon-reload
