@@ -68,7 +68,7 @@ Run this single command on a fresh root VPS. The bootstrap is preconfigured for 
 curl -fsSL https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/insitesetup.sh | sudo bash
 ```
 
-The bootstrap downloads `setup-full.sh`, `install.sh`, the insiteVpn Manager installer and all required repository components from the same GitHub branch. SSH TCP/22 is retained by the underlying installer. The temporary archive and extracted setup files are removed when the bootstrap exits; installed services, configuration and logs are retained. After installation, the script reloads systemd, restarts OpenSSH, then asks whether to reboot the VPS so all installed services start cleanly.
+The bootstrap downloads `setup-full.sh`, `install.sh`, the insiteVpn Manager installer and all required repository components from the same GitHub branch. SSH TCP/22 is retained by the underlying installer. The temporary archive and extracted setup files are removed when the bootstrap exits; installed services, configuration and logs are retained. After installation, the bootstrap verifies required files and syntax before changing the VPS, runs the core installer (19 stages), installs and verifies insiteVpn Manager, checks the `menu` and `insite-vpn` commands, validates the SSH configuration and restarts OpenSSH. Any missing required file or failed check stops the setup; it does not skip that stage or print success. Only after all checks pass does it clear the screen, show `INSTALL SUCCESSFUL` with the completed stage count, and wait for Enter to reboot the VPS (Ctrl+C cancels). Re-running the setup runs the installer again to repair/refresh the existing installation; it does not delete the existing project or account data.
 
 
 ## Manage it — open and use the menu
