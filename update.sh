@@ -169,6 +169,77 @@ for name in "${FILES[@]}"; do
   log "Installed component: $name"
 done
 
+# Re-apply the optional insiteVpn Manager entry after core files are deployed.
+# The entry is intentionally a post-install integration, so FIXUPDATE must
+# restore it after git reset replaces manage.py with the clean repository copy.
+INTEGRATE_MENU="$LIB_DIR/manage.py"
+if [[ -s "$INTEGRATE_MENU" && -x /usr/local/bin/insite-vpn ]]; then
+  python3 - "$INTEGRATE_MENU" <<'PY'
+import os
+import shutil
+import sys
+import tempfile
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as handle:
+    source = handle.read()
+
+label = '("insiteVpn Manager", "repair · diagnose · status"'
+if label not in source:
+    anchor = "def interactive(state):\n    menus = ["
+    if anchor not in source:
+        raise SystemExit("Cannot integrate insiteVpn Manager: main menu anchor missing.")
+    helper = r'''def _insite_manager_menu(state):
+    """Open insiteVpn Manager as a child menu, then return here on exit."""
+    executable = shutil.which("insite-vpn")
+    if not executable:
+        print(_warn("\n  insiteVpn Manager is not installed."))
+        _pause()
+        return
+    try:
+        subprocess.run([executable], check=False)
+    except OSError as exc:
+        print(_bad(f"  Could not open insiteVpn Manager: {exc}"))
+        _pause()
+
+
+'''
+    if "def _insite_manager_menu(state):" not in source:
+        source = source.replace(anchor, helper + anchor, 1)
+    old = '''        ("Auto Reboot", "6h · 12h · 24h · 30d",
+         lambda: _auto_reboot_menu(state)),
+    ]'''
+    new = '''        ("Auto Reboot", "6h · 12h · 24h · 30d",
+         lambda: _auto_reboot_menu(state)),
+        ("insiteVpn Manager", "repair · diagnose · status",
+         lambda: _insite_manager_menu(state)),
+    ]'''
+    if old not in source:
+        raise SystemExit("Cannot integrate insiteVpn Manager: Auto Reboot menu anchor missing.")
+    source = source.replace(old, new, 1)
+
+compile(source, path, "exec")
+mode = os.stat(path).st_mode & 0o777
+backup = path + ".pre-insite-integration.bak"
+if not os.path.exists(backup):
+    shutil.copy2(path, backup)
+fd, staged = tempfile.mkstemp(prefix=".manage.py.insite.", dir=os.path.dirname(path))
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(source)
+        handle.flush()
+        os.fsync(handle.fileno())
+    with open(staged, "rb") as handle:
+        compile(handle.read(), path, "exec")
+    os.chmod(staged, mode)
+    os.replace(staged, path)
+finally:
+    if os.path.exists(staged):
+        os.unlink(staged)
+print("insiteVpn Manager menu integration: OK")
+PY
+fi
+
 # Restart the panel on updated code; preserve an explicit operator disable.
 repair_web_panel_unit 1
 
