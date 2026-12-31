@@ -12361,6 +12361,32 @@ def _web_panel_menu(state):
 
 
 
+def _read_github_fixupdate_info():
+    """Read the push metadata published by the repository's GitHub Action."""
+    info_url = ("https://raw.githubusercontent.com/"
+                "Err0r32k/vps-autoscript/main/FIXUPDATE-INFO.txt")
+    try:
+        request = urllib.request.Request(
+            info_url, headers={"User-Agent": "insiteVpn-fixupdate-info"})
+        with urllib.request.urlopen(request, timeout=8) as response:
+            payload = response.read(16 * 1024 + 1)
+        if not payload or len(payload) > 16 * 1024:
+            raise ValueError("invalid metadata file size")
+        values = {}
+        for line in payload.decode("utf-8").splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip()
+        count = int(values["PUSH_COUNT"])
+        if count < 0:
+            raise ValueError("invalid push count")
+        pushed_at = values["LAST_PUSH_UTC"]
+        commit = values.get("LAST_COMMIT", "unknown")
+        return count, pushed_at, commit
+    except Exception as exc:
+        return None, None, str(exc)
+
+
 def main_updater_menu():
     """Run the independent GitHub main updater; bootstrap it on first use."""
     repo_url = "https://github.com/Err0r32k/vps-autoscript.git"
@@ -12444,9 +12470,25 @@ def main_updater_menu():
         run_number = 1
 
     current_time = datetime.datetime.now().astimezone()
+    push_count, pushed_at, latest_commit = _read_github_fixupdate_info()
     print("insiteVpn FIXUPDATE · Err0r32K · Powered by ArmX1337")
-    print(f"Date / Time : {current_time.strftime('%Y-%m-%d %H:%M:%S %Z')}")
-    print(f"Run Number  : #{run_number}")
+    if push_count is None:
+        print("GitHub Push Info : unavailable")
+        print(f"Info Error       : {latest_commit}")
+    else:
+        try:
+            push_time = datetime.datetime.strptime(
+                pushed_at, "%Y-%m-%dT%H:%M:%SZ").replace(
+                    tzinfo=datetime.timezone.utc)
+            local_push_time = push_time.astimezone()
+            print(f"Latest GitHub Push : {local_push_time.strftime('%Y-%m-%d %H:%M:%S %Z')}")
+            print(f"Latest Push (UTC)  : {pushed_at}")
+        except (TypeError, ValueError):
+            print(f"Latest GitHub Push : {pushed_at}")
+        print(f"Total Push Count   : {push_count}")
+        print(f"Latest Commit      : {latest_commit[:12]}")
+    print(f"Menu Run Number    : #{run_number}")
+    print(f"Menu Opened        : {current_time.strftime('%Y-%m-%d %H:%M:%S %Z')}")
     print("A backup is created before tracked project files are replaced.")
     while True:
         answer = _ask("Run FIXUPDATE now? Type yes or no")
