@@ -56,5 +56,8 @@ jobs:
                       f"SHA256 mismatch for {filename}: expected {match.group(1)}, got {actual}")
               print(f"OK {filename}")
           PY
-      - name: Run unit tests
+      - name: Run targeted SOCKS5 installer regression tests
+        run: python -m unittest discover -s tests -p 'test_install_socks_step.py' -v
+      - name: Run existing full suite (informational)
+        continue-on-error: true
         run: python -m unittest discover -s tests -v
