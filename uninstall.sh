@@ -63,3 +63,22 @@ fi
 
 echo "FULL CLEAN เสร็จแล้ว — OpenSSH และ port 22 ถูกเก็บไว้"
 echo "Uninstall log: $LOG"
+echo
+echo "โหลด systemd ใหม่และรีสตาร์ท OpenSSH..."
+systemctl daemon-reload
+if systemctl restart ssh; then
+  echo "OpenSSH restarted successfully."
+else
+  echo "คำเตือน: รีสตาร์ท OpenSSH ไม่สำเร็จ — อย่าปิด SSH session ปัจจุบัน"
+fi
+echo
+read -r -p "ถอนติดตั้งเสร็จแล้ว ต้องการรีบูท VPS ตอนนี้หรือไม่? [y/N]: " reboot_answer
+case "$reboot_answer" in
+  y|Y|yes|YES)
+    echo "กำลังรีบูท VPS..."
+    systemctl reboot
+    ;;
+  *)
+    echo "ข้ามการรีบูท — สามารถรีบูทภายหลังด้วย: sudo reboot"
+    ;;
+esac
