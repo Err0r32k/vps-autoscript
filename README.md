@@ -60,9 +60,24 @@ Terminal menu and Telegram panel (domain and IP blurred):
 |---|---|
 | ![Terminal menu](docs/images/terminal-menu.svg) | ![Telegram panel](docs/images/telegram-panel.svg) |
 
+## Configuration (required)
+
+Before running an installer, edit `configsetup.config`. All setup entrypoints validate and read this shared file. Fork owners should change `usergit` and `reponame` to their own GitHub repository, then update the bootstrap URL to point to that fork.
+
+```ini
+Vpndomian=insite.armx1337.site
+vpnname=insitevpn
+powerby=ArmX1337
+usergit=Err0r32K
+reponame=vpn-autoscript
+sriptkeyname="vpn autoscript"
+```
+
+The personal bootstrap uses `Vpndomian`. Running `install.sh` directly still asks a public installer for a domain unless `--domain` is passed.
+
 ## Install
 
-Run this single command on a fresh root VPS. The bootstrap is preconfigured for **insite.armx1337.site**; it downloads the complete installer package from GitHub into a temporary directory, runs the full setup, verifies the `menu` command, and removes the temporary download automatically:
+Run this single command on a fresh root VPS. The bootstrap reads the required `configsetup.config` file and uses its `Vpndomian` value; it downloads the complete installer package from GitHub into a temporary directory, runs the full setup, verifies the `menu` command, and removes the temporary download automatically:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/insitesetup.sh | sudo bash
