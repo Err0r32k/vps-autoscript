@@ -223,6 +223,22 @@ a phone-app setting, not a server one.
 
 - A star ⭐ and a test report help just as much.
 
+## Uninstall — remove insiteVpn from the VPS
+
+> **Warning:** This is destructive. It removes the insiteVpn/VPS-AUTOSCRIPT VPN services, accounts, project configuration and related packages (including components such as nginx, OpenVPN and Dante). Back up anything you need first. Keep your current SSH session open while uninstalling.
+
+Download and run the official uninstaller as root:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/uninstall.sh -o uninstall.sh
+chmod +x uninstall.sh
+sudo bash uninstall.sh
+```
+
+The script displays the removal scope and asks you to type `DELETE` before proceeding. It is designed to preserve OpenSSH and SSH TCP/22, including host keys. Afterward, verify SSH access before closing the session. The uninstall log is written to `/root/vps-autoscript-uninstall.log`.
+
+[View uninstall.sh on GitHub](https://github.com/Err0r32k/vps-autoscript/blob/main/uninstall.sh) · [Download raw uninstall.sh](https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/uninstall.sh)
+
 ## Licence
 
 Copyright (C) 2026 techclin. GPLv3, see [LICENSE](LICENSE): use it, change
