@@ -49,15 +49,9 @@ if systemctl restart ssh; then
 else
   say "WARNING: รีสตาร์ท OpenSSH ไม่สำเร็จ — อย่าปิด SSH session ปัจจุบัน"
 fi
-say "ติดตั้งเสร็จแล้ว ต้องการรีบูท VPS เพื่อเริ่มบริการทั้งหมดใหม่หรือไม่?"
-read -r -p "Reboot now? [y/N]: " reboot_answer
-case "$reboot_answer" in
-  y|Y|yes|YES)
-    say "กำลังรีบูท VPS..."
-    systemctl reboot
-    ;;
-  *)
-    say "ข้ามการรีบูท — สามารถรีบูทภายหลังด้วย: sudo reboot"
-    ;;
-esac
+say "ติดตั้งเสร็จสมบูรณ์"
+say "กด Enter เพื่อรีบูท VPS ทันที (กด Ctrl+C เพื่อยกเลิก)"
+read -r _ </dev/tty
+say "กำลังรีบูท VPS..."
+systemctl reboot
 say "ไฟล์ชั่วคราวระหว่างติดตั้งจะถูกลบอัตโนมัติเมื่อสคริปต์จบ"
