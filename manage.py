@@ -12380,7 +12380,7 @@ def _read_github_fixupdate_info():
         count = int(values["PUSH_COUNT"])
         if count < 0:
             raise ValueError("invalid push count")
-        pushed_at = values["LAST_PUSH_UTC"]
+        pushed_at = values.get("LAST_PUSH_TH") or values["LAST_PUSH_UTC"]
         commit = values.get("LAST_COMMIT", "unknown")
         return count, pushed_at, commit
     except Exception as exc:
