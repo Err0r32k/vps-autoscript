@@ -12489,6 +12489,45 @@ def main_updater_menu():
         print(f"Latest Commit      : {latest_commit[:12]}")
     print(f"Menu Run Number    : #{run_number}")
     print(f"Menu Opened        : {current_time.strftime('%Y-%m-%d %H:%M:%S %Z')}")
+    # Fetch GitHub first so the operator sees the real remote state before confirming.
+    print("\\nChecking GitHub main branch before confirmation...")
+    try:
+        fetch = subprocess.run(
+            ["git", "-C", repo, "fetch", "--prune", "origin", "main"],
+            capture_output=True, text=True, timeout=90)
+        if fetch.returncode:
+            detail = (fetch.stderr or fetch.stdout or "git fetch failed").strip()
+            print(f"GitHub check failed: {detail}")
+            print("Update cancelled; no files have been changed.")
+            _pause()
+            return
+        local_head = subprocess.run(
+            ["git", "-C", repo, "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=True).stdout.strip()
+        remote_head = subprocess.run(
+            ["git", "-C", repo, "rev-parse", "origin/main"],
+            capture_output=True, text=True, check=True).stdout.strip()
+        if local_head == remote_head:
+            print("GitHub Status      : Already up to date")
+            print(f"Current Commit     : {remote_head[:12]}")
+        else:
+            behind = subprocess.run(
+                ["git", "-C", repo, "rev-list", "--count", "HEAD..origin/main"],
+                capture_output=True, text=True, check=True).stdout.strip()
+            latest = subprocess.run(
+                ["git", "-C", repo, "log", "-1", "--format=%h | %cs | %s", "origin/main"],
+                capture_output=True, text=True, check=True).stdout.strip()
+            print("GitHub Status      : Update available")
+            print(f"New Commits        : {behind}")
+            print(f"Latest GitHub      : {latest}")
+            print(f"Local Commit       : {local_head[:12]}")
+            print(f"Remote Commit      : {remote_head[:12]}")
+    except Exception as exc:
+        print(f"GitHub check failed: {exc}")
+        print("Update cancelled; no files have been changed.")
+        _pause()
+        return
+
     print("A backup is created before tracked project files are replaced.")
     while True:
         answer = _ask("Run FIXUPDATE now? Type yes or no")
