@@ -5,6 +5,32 @@ set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 INSTALLER="$ROOT/install.sh"
 MANAGER_INSTALLER="$ROOT/insite-openvpn-manager/install.sh"
+REPO_RAW="https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main"
+
+# Recover missing/empty installer components from the repository.
+# Never create fake placeholders for executable code.
+ensure_source_file() {
+  local rel="$1" dest="$ROOT/$1" tmp
+  if [[ -s "$dest" ]]; then return 0; fi
+  command -v curl >/dev/null 2>&1 || {
+    echo "ERROR: $rel is missing and curl is unavailable; cannot recover it." >&2
+    exit 1
+  }
+  mkdir -p "$(dirname "$dest")"
+  tmp="$(mktemp "$(dirname "$dest")/.recover.XXXXXX")"
+  if ! curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
+      "$REPO_RAW/$rel" -o "$tmp" || [[ ! -s "$tmp" ]]; then
+    rm -f "$tmp"
+    echo "ERROR: $rel is missing and recovery from GitHub failed; no placeholder was installed." >&2
+    exit 1
+  fi
+  case "$rel" in
+    *.sh) bash -n "$tmp" || { rm -f "$tmp"; echo "ERROR: recovered $rel failed syntax validation." >&2; exit 1; } ;;
+  esac
+  install -m 755 "$tmp" "$dest"
+  rm -f "$tmp"
+  echo "Recovered missing component: $rel"
+}
 
 need_root() {
   if [[ $EUID -ne 0 ]]; then
@@ -128,6 +154,9 @@ PY
 }
 
 run_full_install() {
+  ensure_source_file "install.sh"
+  ensure_source_file "insite-openvpn-manager/install.sh"
+  ensure_source_file "insite-openvpn-manager/manager.sh"
   [[ -s "$INSTALLER" ]] || {
     echo "Core VPS installer not found: $INSTALLER" >&2
     exit 1
