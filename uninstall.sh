@@ -111,13 +111,7 @@ echo "ลบ source code และไฟล์ backup ที่ระบุแ�
 if [[ -z "$MANAGE" ]]; then
   echo "หมายเหตุ: เนื่องจากไม่พบ manage.py บริการ/แพ็กเกจ VPN เดิมอาจยังเหลืออยู่"
 fi
-read -r -p "ต้องการรีบูท VPS ตอนนี้หรือไม่? [y/N]: " reboot_answer
-case "$reboot_answer" in
-  y|Y|yes|YES)
-    echo "กำลังรีบูท VPS..."
-    systemctl reboot
-    ;;
-  *)
-    echo "ข้ามการรีบูท — สามารถรีบูทภายหลังด้วย: sudo reboot"
-    ;;
-esac
+echo "กด Enter เพื่อรีบูท VPS ทันที (กด Ctrl+C เพื่อยกเลิก)"
+read -r _ </dev/tty
+echo "กำลังรีบูท VPS..."
+systemctl reboot
