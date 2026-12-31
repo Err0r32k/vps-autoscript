@@ -1,0 +1,3 @@
+PUSH_COUNT=0
+LAST_PUSH_UTC=not-yet-recorded
+LAST_COMMIT=not-yet-recorded
