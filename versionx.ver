@@ -1,18 +1,23 @@
-PUSH_COUNT=17
-LAST_PUSH_TH=2026-12-31T10:26:09+07:00
-LAST_COMMIT=340d1c5d81c4caffdc908e4123ab5f372562399b
+PUSH_COUNT=18
+LAST_PUSH_TH=2026-12-31T10:29:15+07:00
+LAST_COMMIT=9adea384054f7b404cc1ffbcc4f939e35cc37ac5
 
 # Push audit history (newest first)
-HISTORY_1_COUNT_BEFORE=8
-HISTORY_1_COUNT_AFTER=17
-HISTORY_1_TIME_BEFORE=2026-12-31T10:19:14+07:00
-HISTORY_1_TIME_AFTER=2026-12-31T10:26:09+07:00
-HISTORY_1_FILES=install.sh,.github/workflows/fixupdate-push-info.yml,.github/workflows/validate.yml,tests/test_install_socks_step.py
-HISTORY_1_CHANGE=Installer audit: fixed component SHA pin and Dante AWS interface binding; added SOCKS5 fallback and automated checks
-
-HISTORY_2_COUNT_BEFORE=7
-HISTORY_2_COUNT_AFTER=8
-HISTORY_2_TIME_BEFORE=2026-12-31T07:48:13+07:00
-HISTORY_2_TIME_AFTER=2026-12-31T10:19:14+07:00
-HISTORY_2_FILES=manage.py,versionx.ver
-HISTORY_2_CHANGE=Full Clean uninstall; remove VPN packages and project data while preserving OpenSSH port 22
+HISTORY_1_COUNT_BEFORE=17
+HISTORY_1_COUNT_AFTER=18
+HISTORY_1_TIME_BEFORE=2026-12-31T10:26:09+07:00
+HISTORY_1_TIME_AFTER=2026-12-31T10:29:15+07:00
+HISTORY_1_FILES=setup-full.sh
+HISTORY_1_CHANGE=Add full local installer entrypoint behind bootstrap
+HISTORY_2_CHANGE=Installer audit: fixed component SHA pin and Dante AWS interface binding; added SOCKS5 fallback and automated checks
+HISTORY_2_COUNT_AFTER=17
+HISTORY_2_COUNT_BEFORE=8
+HISTORY_2_FILES=install.sh,.github/workflows/fixupdate-push-info.yml,.github/workflows/validate.yml,tests/test_install_socks_step.py
+HISTORY_2_TIME_AFTER=2026-12-31T10:26:09+07:00
+HISTORY_2_TIME_BEFORE=2026-12-31T10:19:14+07:00
+HISTORY_3_CHANGE=Full Clean uninstall; remove VPN packages and project data while preserving OpenSSH port 22
+HISTORY_3_COUNT_AFTER=8
+HISTORY_3_COUNT_BEFORE=7
+HISTORY_3_FILES=manage.py,versionx.ver
+HISTORY_3_TIME_AFTER=2026-12-31T10:19:14+07:00
+HISTORY_3_TIME_BEFORE=2026-12-31T07:48:13+07:00
