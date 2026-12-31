@@ -12502,7 +12502,13 @@ def main_updater_menu():
     result = subprocess.run(["bash", updater], cwd=repo)
     if result.returncode:
         print(f"Updater stopped with exit code {result.returncode}.")
-    _pause()
+        _pause()
+        return
+
+    # Reload the menu process so it immediately runs the newly installed code.
+    print("FIXUPDATE completed. Refreshing menu with the latest version...")
+    sys.stdout.flush()
+    os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)])
 
 
 def interactive(state):
