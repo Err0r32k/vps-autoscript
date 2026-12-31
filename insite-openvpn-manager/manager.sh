@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-APP="INSITE OpenVPN Manager"
+CONFIG_FILE="${VPS_AUTOSCRIPT_CONFIG:-/etc/vps-autoscript/configsetup.config}"
+[[ -s "$CONFIG_FILE" ]] || CONFIG_FILE="/root/vps-autoscript/configsetup.config"
+if [[ -s "$CONFIG_FILE" ]]; then
+  # shellcheck disable=SC1090
+  source "$CONFIG_FILE"
+fi
+APP="${vpnname:-insitevpn} Manager · ${powerby:-ArmX1337}"
 BACKUP_ROOT="/var/backups/insite-openvpn"
 LOG="/var/log/insite-openvpn-manager.log"
 SSH_PORT=22
