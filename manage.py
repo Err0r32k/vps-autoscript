@@ -7174,7 +7174,7 @@ def uninstall(state, yes=False):
         installed = []
         for package in vpn_packages:
             probe = subprocess.run(
-                ["dpkg-query", "-W", "-f=${{db:Status-Abbrev}}", package],
+                ["dpkg-query", "-W", "-f=${db:Status-Abbrev}", package],
                 capture_output=True, text=True)
             if probe.returncode == 0 and probe.stdout.startswith("ii"):
                 installed.append(package)
