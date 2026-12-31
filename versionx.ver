@@ -1,29 +1,18 @@
-PUSH_COUNT=4
-LAST_PUSH_TH=2026-12-31T10:25:42+07:00
+PUSH_COUNT=17
+LAST_PUSH_TH=2026-12-31T10:26:09+07:00
 LAST_COMMIT=340d1c5d81c4caffdc908e4123ab5f372562399b
 
 # Push audit history (newest first)
-HISTORY_1_COUNT_BEFORE=3
-HISTORY_1_COUNT_AFTER=4
-HISTORY_1_TIME_BEFORE=2026-12-31T10:25:06+07:00
-HISTORY_1_TIME_AFTER=2026-12-31T10:25:42+07:00
-HISTORY_1_FILES=.github/workflows/validate.yml
-HISTORY_1_CHANGE=Add real Dante config validation on Ubuntu CI
-HISTORY_2_CHANGE=Make installer regression checks required and legacy suite informational
-HISTORY_2_COUNT_AFTER=3
-HISTORY_2_COUNT_BEFORE=2
-HISTORY_2_FILES=.github/workflows/validate.yml
-HISTORY_2_TIME_AFTER=2026-12-31T10:25:06+07:00
-HISTORY_2_TIME_BEFORE=2026-12-31T10:24:34+07:00
-HISTORY_3_CHANGE=Prevent duplicate newest history entry
-HISTORY_3_COUNT_AFTER=2
-HISTORY_3_COUNT_BEFORE=1
-HISTORY_3_FILES=.github/workflows/fixupdate-push-info.yml
-HISTORY_3_TIME_AFTER=2026-12-31T10:24:34+07:00
-HISTORY_3_TIME_BEFORE=2026-12-31T10:23:58+07:00
-HISTORY_4_CHANGE=Fix newline and history parsing in push audit workflow
-HISTORY_4_COUNT_AFTER=1
-HISTORY_4_COUNT_BEFORE=0
-HISTORY_4_FILES=.github/workflows/fixupdate-push-info.yml
-HISTORY_4_TIME_AFTER=2026-12-31T10:23:58+07:00
-HISTORY_4_TIME_BEFORE=unknown
+HISTORY_1_COUNT_BEFORE=8
+HISTORY_1_COUNT_AFTER=17
+HISTORY_1_TIME_BEFORE=2026-12-31T10:19:14+07:00
+HISTORY_1_TIME_AFTER=2026-12-31T10:26:09+07:00
+HISTORY_1_FILES=install.sh,.github/workflows/fixupdate-push-info.yml,.github/workflows/validate.yml,tests/test_install_socks_step.py
+HISTORY_1_CHANGE=Installer audit: fixed component SHA pin and Dante AWS interface binding; added SOCKS5 fallback and automated checks
+
+HISTORY_2_COUNT_BEFORE=7
+HISTORY_2_COUNT_AFTER=8
+HISTORY_2_TIME_BEFORE=2026-12-31T07:48:13+07:00
+HISTORY_2_TIME_AFTER=2026-12-31T10:19:14+07:00
+HISTORY_2_FILES=manage.py,versionx.ver
+HISTORY_2_CHANGE=Full Clean uninstall; remove VPN packages and project data while preserving OpenSSH port 22
