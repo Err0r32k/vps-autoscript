@@ -862,7 +862,12 @@ a{color:#67e8f9;text-decoration:none}a:hover{text-decoration:underline}
 .topbar .version-badge{margin:0 6px 0 0;padding:0 6px}
 .navlabel{margin:20px 10px 7px;color:#5b688a;font-size:10.5px;font-weight:850;letter-spacing:.2em;text-transform:uppercase}
 .nav{display:grid;gap:3px}
-.nav a{position:relative;display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:13px;color:#aebad6;font-weight:650;font-size:14.5px;transition:background .18s,color .18s,transform .18s}
+.nav a,.nav .fixupdate-nav-button{position:relative;display:flex;align-items:center;gap:11px;padding:10px 12px;border:0;border-radius:13px;color:#aebad6;font-weight:650;font-size:14.5px;transition:background .18s,color .18s,transform .18s}
+.nav .fixupdate-nav-form{margin:0}
+.nav .fixupdate-nav-button{width:100%;background:transparent;text-align:left;cursor:pointer;font:inherit}
+.nav .fixupdate-nav-button .ic{color:#71809f}
+.nav .fixupdate-nav-button:hover{background:rgba(130,160,235,.09);color:#fff;transform:translateX(2px)}
+.nav .fixupdate-nav-button:hover .ic{color:var(--cyan)}
 .nav a .ic{color:#71809f;transition:color .18s}
 .nav a:hover{background:rgba(130,160,235,.09);text-decoration:none;color:#fff;transform:translateX(2px)}
 .nav a:hover .ic{color:var(--cyan)}
@@ -1879,6 +1884,12 @@ def page(session, title, body, active="", state=None, eyebrow=None,
              nav_link("/system", "system", "System & Tools", "system"),
              nav_link("/speedtest", "speedtest", "Speedtest (Ookla)", "speedtest"),
              nav_link("/backup", "backup", "Backup", "backup"),
+             ('<form method="post" action="/system/tools/update-script" '
+              'class="fixupdate-nav-form" data-confirm="' + e(_fixupdate_confirm_text()) + '">'
+              + csrf_field(session)
+              + '<input type="hidden" name="action" value="main-fixupdate">'
+              + '<button type="submit" class="fixupdate-nav-button">'
+              + icon("refresh-cw") + '<span>FIXUPDATE</span></button></form>'),
              nav_link("/settings", "settings", "Settings", "settings")]
     tabs = [("/", "dashboard", "Home", "dashboard"),
             ("/online", "online", "Online", "online"),
@@ -3329,14 +3340,8 @@ def system_tool_page(session, state, tool_id):
                 + f'<h2>⚠️ What happens</h2><p>{e(manage.SYSTEM_TOOL_DETAILS[tool_id])}</p>'
                 + '<p class="muted">Checking is the only network call, '
                   'and only when you ask.</p>'
-                + '<h2>Main Fixupdate</h2>'
-                + '<p>Runs the same GitHub main updater as the terminal FIXUPDATE menu. '
-                  'It backs up changed project files and does not run the full installer.</p>'
-                + _system_form(
-                    session, "update-script",
-                    '<input type="hidden" name="action" value="main-fixupdate">'
-                    + '<button class="btn primary">Run Main Fixupdate</button>',
-                    confirm=_fixupdate_confirm_text())
+                + '<p class="muted">Use FIXUPDATE in the left sidebar, directly below Backup. '
+                  'It opens a Yes/No confirmation showing the latest GitHub update number.</p>'
                 + _update_nav_forms(session) + "</div>")
     elif tool_id == "uninstall":
         body = (f'<div class="card"><h2>⛔ What happens</h2>'
