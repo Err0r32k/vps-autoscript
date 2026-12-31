@@ -1,0 +1,71 @@
+name: Track GitHub pushes for FIXUPDATE
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - FIXUPDATE-INFO.txt
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fixupdate-push-metadata
+  cancel-in-progress: false
+
+jobs:
+  update-push-info:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Update push metadata text file
+        env:
+          PUSH_COMMIT: ${{ github.event.after }}
+        run: |
+          python3 - <<'PY'
+          from datetime import datetime, timezone
+          from pathlib import Path
+          import os
+
+          path = Path("FIXUPDATE-INFO.txt")
+          values = {}
+          if path.exists():
+              for line in path.read_text(encoding="utf-8").splitlines():
+                  if "=" in line:
+                      key, value = line.split("=", 1)
+                      values[key.strip()] = value.strip()
+
+          try:
+              count = int(values.get("PUSH_COUNT", "0"))
+          except ValueError:
+              count = 0
+
+          count += 1
+          pushed_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          commit = os.environ.get("PUSH_COMMIT", "unknown")
+
+          path.write_text(
+              f"PUSH_COUNT={count}\\n"
+              f"LAST_PUSH_UTC={pushed_at}\\n"
+              f"LAST_COMMIT={commit}\\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Commit metadata without triggering another count
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add FIXUPDATE-INFO.txt
+          if git diff --cached --quiet; then
+            echo "Push metadata unchanged."
+            exit 0
+          fi
+          git commit -m "chore: update FIXUPDATE push metadata [skip ci]"
+          git push origin HEAD:main
