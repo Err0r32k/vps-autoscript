@@ -95,6 +95,20 @@ TXT
       fi
     fi
   done
+  # If the panel is enabled but currently inactive, restart starts it.
+  # A deliberately disabled panel remains untouched.
+  if systemctl is-enabled --quiet vps-autoscript-web-panel 2>/dev/null \
+      && ! systemctl is-active --quiet vps-autoscript-web-panel; then
+    log "Starting enabled but inactive Web Panel"
+    if systemctl restart vps-autoscript-web-panel \
+        && systemctl is-active --quiet vps-autoscript-web-panel; then
+      ((restarted+=1))
+      echo "OK      vps-autoscript-web-panel"
+    else
+      ((failed+=1))
+      echo "FAILED  vps-autoscript-web-panel"
+    fi
+  fi
   echo
   echo "Restarted: $restarted  Failed: $failed"
   echo "SSH port 22 was not restarted or modified."
