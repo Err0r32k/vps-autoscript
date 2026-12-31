@@ -65,7 +65,7 @@ Terminal menu and Telegram panel (domain and IP blurred):
 Run this single command on a fresh root VPS. The bootstrap is preconfigured for **insite.armx1337.site**; it downloads the complete installer package from GitHub into a temporary directory, runs the full setup, verifies the `menu` command, and removes the temporary download automatically:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/setup.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/insitesetup.sh | sudo bash
 ```
 
 The bootstrap downloads `setup-full.sh`, `install.sh`, the insiteVpn Manager installer and all required repository components from the same GitHub branch. SSH TCP/22 is retained by the underlying installer. The temporary archive and extracted setup files are removed when the bootstrap exits; installed services, configuration and logs are retained. After installation, the script reloads systemd, restarts OpenSSH, then asks whether to reboot the VPS so all installed services start cleanly.
@@ -84,7 +84,7 @@ If the command is not found, enter the project directory and run the setup entry
 
 ```bash
 cd /root/vps-autoscript
-sudo bash setup.sh
+sudo bash insitesetup.sh
 ```
 
 After installation, type `menu` to open the main menu. Select **FIXUPDATE** to pull the latest development fixes from GitHub (with backups), **Web Panel**, or **Auto Reboot**. The optional **insiteVpn Manager** is added as **17** by the setup entrypoint; select it to open the repair/diagnostics submenu, then exit to return to the main menu. The web panel is available at `https://your-domain:2083`. On first visit, enter the one-time setup code printed by the installer. After it is verified, the separate Admin Configuration screen lets you create the administrator username and password. The one-time code is not your admin password and cannot be reused after setup. The setup entrypoint also offers:
