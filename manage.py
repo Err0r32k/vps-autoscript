@@ -12364,7 +12364,7 @@ def _web_panel_menu(state):
 def _read_github_fixupdate_info():
     """Read the push metadata published by the repository's GitHub Action."""
     info_url = ("https://raw.githubusercontent.com/"
-                "Err0r32k/vps-autoscript/main/FIXUPDATE-INFO.txt")
+                "Err0r32k/vps-autoscript/main/versionx.ver")
     try:
         request = urllib.request.Request(
             info_url, headers={"User-Agent": "insiteVpn-fixupdate-info"})
