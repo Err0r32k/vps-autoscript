@@ -42,4 +42,22 @@ bash "$SOURCE_DIR/setup-full.sh" "${args[@]}"
 say "ติดตั้งเสร็จ — ตรวจสอบคำสั่งเมนู"
 command -v menu >/dev/null 2>&1 || fail "ติดตั้งจบแต่ไม่พบคำสั่ง menu กรุณาตรวจ log"
 say "สำเร็จ! เปิดเมนูด้วยคำสั่ง: menu"
+say "โหลด systemd ใหม่และรีสตาร์ท OpenSSH..."
+systemctl daemon-reload
+if systemctl restart ssh; then
+  say "OpenSSH restarted successfully (port 22 configuration preserved)."
+else
+  say "WARNING: รีสตาร์ท OpenSSH ไม่สำเร็จ — อย่าปิด SSH session ปัจจุบัน"
+fi
+say "ติดตั้งเสร็จแล้ว ต้องการรีบูท VPS เพื่อเริ่มบริการทั้งหมดใหม่หรือไม่?"
+read -r -p "Reboot now? [y/N]: " reboot_answer
+case "$reboot_answer" in
+  y|Y|yes|YES)
+    say "กำลังรีบูท VPS..."
+    systemctl reboot
+    ;;
+  *)
+    say "ข้ามการรีบูท — สามารถรีบูทภายหลังด้วย: sudo reboot"
+    ;;
+esac
 say "ไฟล์ชั่วคราวระหว่างติดตั้งจะถูกลบอัตโนมัติเมื่อสคริปต์จบ"
