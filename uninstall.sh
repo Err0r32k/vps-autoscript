@@ -41,8 +41,29 @@ if [[ "$answer" != "DELETE" ]]; then
 fi
 
 echo
+# Remove only backup artifacts produced by this project updater.
+# Scope is limited to the known checkout and installed project directory;
+# never sweep unrelated user/system files.
+PROJECT_ROOT="/root/vps-autoscript"
+remove_project_backups() {
+  local dir="$1"
+  [[ -d "$dir" ]] || return 0
+  echo "ลบไฟล์ backup ของโปรเจกต์ใน: $dir"
+  find "$dir" -type f \\
+    \\( -name '*.back' -o -name '*.back.*' \\\) -print -delete
+  # Timestamped updater snapshots are also project-owned and are removed.
+  if [[ -d "$dir/.update-backups" ]]; then
+    rm -rf -- "$dir/.update-backups"
+    echo "removed $dir/.update-backups"
+  fi
+}
+
 echo "เริ่ม FULL CLEAN..."
 python3 "$MANAGE" uninstall --yes 2>&1 | tee -a "$LOG"
+
+# The manager removes /usr/local/lib/vps-autoscript. Also clean adjacent
+# .back and timestamped .back.* files in the known project checkout.
+remove_project_backups "$PROJECT_ROOT"
 
 echo
 if command -v sshd >/dev/null 2>&1 && sshd -t; then
