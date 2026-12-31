@@ -36,6 +36,12 @@ for key in Vpndomian vpnname powerby usergit reponame sriptkeyname; do
 done
 [[ "$usergit" =~ ^[A-Za-z0-9-]+$ && "$reponame" =~ ^[A-Za-z0-9_.-]+$ ]] || fail "usergit/reponame ไม่ถูกต้อง"
 DOMAIN="$Vpndomian"
+# On an existing VPS, preserve the domain already stored by the installer.
+EXISTING_STATE="/etc/vps-autoscript/state.json"
+if [[ -s "$EXISTING_STATE" ]]; then
+  SAVED_DOMAIN="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("domain", ""))' "$EXISTING_STATE" 2>/dev/null || true)"
+  [[ -z "$SAVED_DOMAIN" ]] || DOMAIN="$SAVED_DOMAIN"
+fi
 REPO_OWNER="$usergit"
 REPO_NAME="$reponame"
 say "Config: $vpnname · Powered by $powerby"
