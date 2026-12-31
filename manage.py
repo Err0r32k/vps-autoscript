@@ -12361,19 +12361,14 @@ def _web_panel_menu(state):
 
 
 
-def _read_github_fixupdate_info():
-    """Read the push metadata published by the repository's GitHub Action."""
-    info_url = ("https://raw.githubusercontent.com/"
-                "Err0r32k/vps-autoscript/main/versionx.ver")
+def _read_github_fixupdate_info(repo):
+    """Read push metadata from the freshly fetched origin/main, never a cached URL."""
     try:
-        request = urllib.request.Request(
-            info_url, headers={"User-Agent": "insiteVpn-fixupdate-info"})
-        with urllib.request.urlopen(request, timeout=8) as response:
-            payload = response.read(16 * 1024 + 1)
-        if not payload or len(payload) > 16 * 1024:
-            raise ValueError("invalid metadata file size")
+        result = subprocess.run(
+            ["git", "-C", repo, "show", "origin/main:versionx.ver"],
+            capture_output=True, text=True, timeout=15, check=True)
         values = {}
-        for line in payload.decode("utf-8").splitlines():
+        for line in result.stdout.splitlines():
             if "=" in line:
                 key, value = line.split("=", 1)
                 values[key.strip()] = value.strip()
@@ -12385,7 +12380,6 @@ def _read_github_fixupdate_info():
         return count, pushed_at, commit
     except Exception as exc:
         return None, None, str(exc)
-
 
 def main_updater_menu():
     """Run the independent GitHub main updater; bootstrap it on first use."""
@@ -12470,23 +12464,7 @@ def main_updater_menu():
         run_number = 1
 
     current_time = datetime.datetime.now().astimezone()
-    push_count, pushed_at, latest_commit = _read_github_fixupdate_info()
     print("insiteVpn FIXUPDATE · Err0r32K · Powered by ArmX1337")
-    if push_count is None:
-        print("GitHub Push Info : unavailable")
-        print(f"Info Error       : {latest_commit}")
-    else:
-        try:
-            bangkok_tz = datetime.timezone(datetime.timedelta(hours=7), "ICT")
-            push_time = datetime.datetime.fromisoformat(
-                pushed_at.replace("Z", "+00:00"))
-            thai_push_time = push_time.astimezone(bangkok_tz)
-            print(f"Latest GitHub Push : {thai_push_time.strftime('%Y-%m-%d %H:%M:%S')} (เวลาไทย)")
-            print(f"Latest Push (ICT)  : {thai_push_time.strftime('%Y-%m-%dT%H:%M:%S+07:00')}")
-        except (TypeError, ValueError):
-            print(f"Latest GitHub Push : {pushed_at}")
-        print(f"Total Push Count   : {push_count}")
-        print(f"Latest Commit      : {latest_commit[:12]}")
     print(f"Menu Run Number    : #{run_number}")
     bangkok_tz = datetime.timezone(datetime.timedelta(hours=7), "ICT")
     thai_current_time = current_time.astimezone(bangkok_tz)
@@ -12503,6 +12481,28 @@ def main_updater_menu():
             print("Update cancelled; no files have been changed.")
             _pause()
             return
+        # Read push metadata only AFTER fetch, from origin/main's versionx.ver.
+        # This avoids stale raw.githubusercontent.com/CDN cache values.
+        push_count, pushed_at, latest_commit = _read_github_fixupdate_info(repo)
+        if push_count is None:
+            print("GitHub Push Info : unavailable")
+            print(f"Info Error       : {latest_commit}")
+        else:
+            try:
+                bangkok_tz = datetime.timezone(datetime.timedelta(hours=7), "ICT")
+                push_time = datetime.datetime.fromisoformat(
+                    pushed_at.replace("Z", "+00:00"))
+                thai_push_time = push_time.astimezone(bangkok_tz)
+                print(f"Latest GitHub Push : {thai_push_time.strftime('%Y-%m-%d %H:%M:%S')} (เวลาไทย)")
+                print(f"Latest Push (ICT)  : {thai_push_time.strftime('%Y-%m-%dT%H:%M:%S+07:00')}")
+            except (TypeError, ValueError):
+                print(f"Latest GitHub Push : {pushed_at}")
+            print(f"Total Push Count   : {push_count}")
+            print(f"Latest Commit      : {latest_commit[:12]}")
+        current_time = datetime.datetime.now().astimezone()
+        bangkok_tz = datetime.timezone(datetime.timedelta(hours=7), "ICT")
+        thai_current_time = current_time.astimezone(bangkok_tz)
+        print(f"Menu Opened        : {thai_current_time.strftime('%Y-%m-%d %H:%M:%S')} (เวลาไทย)")
         local_head = subprocess.run(
             ["git", "-C", repo, "rev-parse", "HEAD"],
             capture_output=True, text=True, check=True).stdout.strip()
