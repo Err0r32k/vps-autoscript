@@ -40,6 +40,8 @@ need_root() {
 }
 
 install_manager() {
+  ensure_source_file "insite-openvpn-manager/install.sh"
+  ensure_source_file "insite-openvpn-manager/manager.sh"
   [[ -s "$MANAGER_INSTALLER" ]] || {
     echo "ERROR: required manager installer missing: $MANAGER_INSTALLER" >&2
     exit 1
