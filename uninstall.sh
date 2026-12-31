@@ -1,68 +1,85 @@
 #!/usr/bin/env bash
 # insiteVpn FULL CLEAN uninstaller
-# Removes this project's VPN stack using the installed, tested manager.
-# OpenSSH and TCP/22 are intentionally preserved.
+# Removes project-managed services when the manager is available, then removes
+# the known project source folders and backup artifacts. OpenSSH/TCP 22 are kept.
 set -Eeuo pipefail
 
-MANAGE="/usr/local/lib/vps-autoscript/manage.py"
 LOG="/root/vps-autoscript-uninstall.log"
+MANAGE_INSTALLED="/usr/local/lib/vps-autoscript/manage.py"
+PROJECT_ROOT="/root/vps-autoscript"
+MANAGE_LOCAL="$PROJECT_ROOT/manage.py"
 
 if [[ "${EUID}" -ne 0 ]]; then
   echo "กรุณารันด้วย root: sudo bash uninstall.sh" >&2
   exit 1
 fi
 
-if [[ ! -s "$MANAGE" ]]; then
-  echo "ไม่พบตัวจัดการที่ติดตั้งไว้: $MANAGE" >&2
-  echo "ไฟล์นี้ใช้ถอนการติดตั้งระบบ insiteVpn ที่ติดตั้งจาก repo นี้เท่านั้น" >&2
-  exit 1
+MANAGE=""
+if [[ -s "$MANAGE_INSTALLED" ]]; then
+  MANAGE="$MANAGE_INSTALLED"
+elif [[ -s "$MANAGE_LOCAL" ]]; then
+  MANAGE="$MANAGE_LOCAL"
 fi
 
 echo "=============================================================="
 echo " insiteVpn FULL CLEAN — Powered by ArmX1337"
 echo "=============================================================="
-echo "การถอนนี้จะลบ:"
-echo " - บริการและไฟล์คอนฟิก VPN ของ vps-autoscript"
-echo " - บัญชี tunnel ที่ระบบนี้สร้าง"
-echo " - แพ็กเกจ VPN ที่ระบบนี้ติดตั้ง รวม nginx/haproxy/openvpn ฯลฯ"
-echo " - ใบรับรอง Let's Encrypt, log และ cache ของโปรเจกต์"
+if [[ -n "$MANAGE" ]]; then
+  echo "พบตัวจัดการ: $MANAGE"
+  echo "จะถอนบริการ/คอนฟิก/แพ็กเกจที่ตัวจัดการของโปรเจกต์ดูแล"
+else
+  echo "ไม่พบ manage.py ทั้งในตำแหน่งติดตั้งและโฟลเดอร์ repo"
+  echo "โหมดนี้จะลบเฉพาะ source code และไฟล์ backup ที่ระบุไว้"
+  echo "บริการ VPN หรือแพ็กเกจที่ติดตั้งไว้เดิมอาจยังคงอยู่"
+fi
 echo
-echo "จะเก็บไว้:"
-echo " - OpenSSH server, SSH host keys และการเข้าถึง SSH TCP/22"
-echo " - systemd, network stack และแพ็กเกจพื้นฐานของ Ubuntu"
+echo "โฟลเดอร์/ไฟล์ที่จะลบ:"
+echo " - /root/vps-autoscript"
+echo " - /root/insite-openvpn-manager"
+echo " - /root/install.sh และ /root/install.sh.backup"
+echo " - /root/uninstall.sh และไฟล์ vps-autoscript-backup-*.json"
+echo " - ไฟล์ *.back และ *.back.* ภายในโฟลเดอร์โปรเจกต์"
 echo
-echo "คำเตือน: การเชื่อมต่อ VPN ทั้งหมดจะถูกตัด และข้อมูลบัญชี/คอนฟิก"
-echo "ของโปรเจกต์จะถูกลบถาวร โปรดดาวน์โหลด backup ก่อนถ้าต้องการเก็บไว้"
+echo "จะเก็บ SSH server, SSH host keys และพอร์ต TCP/22 ไว้"
+echo "คำเตือน: การถอนระบบอาจตัดการเชื่อมต่อ VPN และลบข้อมูลถาวร"
 echo
-read -r -p 'พิมพ์ DELETE เพื่อยืนยันการถอนทั้งหมด: ' answer
+read -r -p 'พิมพ์ DELETE เพื่อยืนยันการลบทั้งหมด: ' answer
 if [[ "$answer" != "DELETE" ]]; then
   echo "ยกเลิกแล้ว — ไม่มีการเปลี่ยนแปลง"
   exit 0
 fi
 
 echo
-# Remove only backup artifacts produced by this project updater.
-# Scope is limited to the known checkout and installed project directory;
-# never sweep unrelated user/system files.
-PROJECT_ROOT="/root/vps-autoscript"
-remove_project_backups() {
-  local dir="$1"
-  [[ -d "$dir" ]] || return 0
-  echo "ลบไฟล์ backup ของโปรเจกต์ใน: $dir"
-  find "$dir" -type f \( -name '*.back' -o -name '*.back.*' \) -print -delete
-  # Timestamped updater snapshots are also project-owned and are removed.
-  if [[ -d "$dir/.update-backups" ]]; then
-    rm -rf -- "$dir/.update-backups"
-    echo "removed $dir/.update-backups"
+if [[ -n "$MANAGE" ]]; then
+  echo "เริ่มถอนบริการและคอนฟิกที่โปรเจกต์จัดการ..."
+  python3 "$MANAGE" uninstall --yes 2>&1 | tee -a "$LOG"
+else
+  echo "ข้ามการถอนบริการ: ไม่พบ manage.py" | tee -a "$LOG"
+fi
+
+# Delete only explicitly known project directories and root-level artifacts.
+for dir in "$PROJECT_ROOT" "/root/insite-openvpn-manager"; do
+  if [[ -d "$dir" ]]; then
+    echo "ลบโฟลเดอร์โปรเจกต์: $dir"
+    rm -rf -- "$dir"
   fi
-}
+done
 
-echo "เริ่ม FULL CLEAN..."
-python3 "$MANAGE" uninstall --yes 2>&1 | tee -a "$LOG"
+for file in /root/install.sh /root/install.sh.backup; do
+  if [[ -f "$file" || -L "$file" ]]; then
+    echo "ลบไฟล์: $file"
+    rm -f -- "$file"
+  fi
+done
 
-# The manager removes /usr/local/lib/vps-autoscript. Also clean adjacent
-# .back and timestamped .back.* files in the known project checkout.
-remove_project_backups "$PROJECT_ROOT"
+# Remove timestamped JSON backups created by this project only.
+find /root -maxdepth 1 -type f -name 'vps-autoscript-backup-*.json' -print -delete
+
+# Installed project library can remain if the manager was unavailable.
+if [[ -d /usr/local/lib/vps-autoscript ]]; then
+  echo "ลบไลบรารีโปรเจกต์: /usr/local/lib/vps-autoscript"
+  rm -rf -- /usr/local/lib/vps-autoscript
+fi
 
 echo
 if command -v sshd >/dev/null 2>&1 && sshd -t; then
@@ -72,27 +89,29 @@ else
   exit 1
 fi
 
-if systemctl is-active --quiet ssh; then
-  echo "OpenSSH service: active"
-elif systemctl is-active --quiet ssh.socket; then
-  echo "OpenSSH socket: active"
+if systemctl is-active --quiet ssh || systemctl is-active --quiet ssh.socket; then
+  echo "OpenSSH ยังทำงานอยู่ — เก็บ SSH port 22 ไว้"
 else
   echo "คำเตือน: ไม่พบ ssh/ssh.socket ที่ active — อย่าปิด session ปัจจุบัน"
   exit 1
 fi
 
-echo "FULL CLEAN เสร็จแล้ว — OpenSSH และ port 22 ถูกเก็บไว้"
-echo "Uninstall log: $LOG"
-echo
-echo "โหลด systemd ใหม่และรีสตาร์ท OpenSSH..."
 systemctl daemon-reload
 if systemctl restart ssh; then
   echo "OpenSSH restarted successfully."
 else
   echo "คำเตือน: รีสตาร์ท OpenSSH ไม่สำเร็จ — อย่าปิด SSH session ปัจจุบัน"
 fi
+
+# Remove this downloaded uninstaller and its old log after all work is complete.
+rm -f -- /root/uninstall.sh "$LOG"
+
 echo
-read -r -p "ถอนติดตั้งเสร็จแล้ว ต้องการรีบูท VPS ตอนนี้หรือไม่? [y/N]: " reboot_answer
+echo "ลบ source code และไฟล์ backup ที่ระบุแล้ว"
+if [[ -z "$MANAGE" ]]; then
+  echo "หมายเหตุ: เนื่องจากไม่พบ manage.py บริการ/แพ็กเกจ VPN เดิมอาจยังเหลืออยู่"
+fi
+read -r -p "ต้องการรีบูท VPS ตอนนี้หรือไม่? [y/N]: " reboot_answer
 case "$reboot_answer" in
   y|Y|yes|YES)
     echo "กำลังรีบูท VPS..."
