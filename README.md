@@ -62,32 +62,14 @@ Terminal menu and Telegram panel (domain and IP blurred):
 
 ## Install
 
-Clone this repository and run the insiteVpn entrypoint. It asks which operation to perform:
+Run this single command on a fresh root VPS. The bootstrap is preconfigured for **insite.armx1337.site**; it downloads the complete installer package from GitHub into a temporary directory, runs the full setup, verifies the `menu` command, and removes the temporary download automatically:
 
 ```bash
-apt-get update -y && apt-get install -y git && git clone https://github.com/Err0r32k/vps-autoscript.git && cd vps-autoscript && sudo bash setup.sh
+curl -fsSL https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/setup.sh | sudo bash
 ```
 
-- **Option 1** runs the original full VPS installer, then installs insiteVpn Manager.
-- **Option 2** installs/opens the insiteVpn repair and diagnostics menu without reinstalling the VPS stack.
+The bootstrap downloads `setup-full.sh`, `install.sh`, the insiteVpn Manager installer and all required repository components from the same GitHub branch. SSH TCP/22 is retained by the underlying installer. The temporary archive and extracted setup files are removed when the bootstrap exits; installed services, configuration and logs are retained.
 
-For non-interactive use, `sudo bash setup.sh install` runs the full installer; `sudo bash setup.sh repair` opens the manager.
-
-To update the VPS stack, Web Panel and insiteVpn Manager together, run:
-
-```bash
-cd /root/vps-autoscript && sudo bash setup.sh update
-```
-
-For existing installations that still show the older menu label `14 UPDATE`, select that old updater once to download the repaired menu, then open `menu` again and select **FIXUPDATE** to apply the update. New installations show **FIXUPDATE** directly. The Web Panel also exposes Main Fixupdate under System & Tools → Update script; type FIXUPDATE to run the same trusted GitHub updater.
-
-**Versions and updates** — a verified install records its version
-(`menu version`). **System & Tools → Update script**, in the terminal or
-Telegram, checks the released versions and can update, repair/reinstall
-the same release, or roll back to a previous one — always the exact
-release commit, hash-verified, with a backup first. Rollback reruns the
-older installer keeping accounts and settings; it is not a snapshot, and
-OS packages are not downgraded. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Manage it — open and use the menu
 
