@@ -1,0 +1,60 @@
+name: Validate installer and Python code
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  syntax-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Check shell syntax
+        run: |
+          bash -n install.sh
+          bash -n setup.sh
+          bash -n update.sh
+      - name: Compile Python sources
+        run: |
+          python -m compileall -q manage.py web_panel.py telegram_bot.py \
+            ssh_ws_proxy.py ssh_payload_proxy.py socks5_proxy.py \
+            udp53_mux.py openvpn_dns.py tests
+      - name: Verify pinned component hashes
+        run: |
+          python - <<'PY'
+          import hashlib
+          import re
+          from pathlib import Path
+
+          root = Path(".")
+          install = (root / "install.sh").read_text(encoding="utf-8")
+          names = {
+              "manage.py": "MANAGE_SHA256",
+              "ssh_ws_proxy.py": "WS_SHA256",
+              "telegram_bot.py": "TELEGRAM_SHA256",
+              "udp53_mux.py": "UDP53_SHA256",
+              "socks5_proxy.py": "SOCKS_SHA256",
+              "ssh_payload_proxy.py": "PAYLOAD_SHA256",
+              "openvpn_dns.py": "OPENVPN_DNS_SHA256",
+              "web_panel.py": "PANEL_SHA256",
+          }
+          for filename, variable in names.items():
+              match = re.search(rf'(?m)^{variable}="([0-9a-f]{{64}})"$', install)
+              if not match:
+                  raise SystemExit(f"missing or malformed pin: {variable}")
+              actual = hashlib.sha256((root / filename).read_bytes()).hexdigest()
+              if actual != match.group(1):
+                  raise SystemExit(
+                      f"SHA256 mismatch for {filename}: expected {match.group(1)}, got {actual}")
+              print(f"OK {filename}")
+          PY
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
