@@ -62,7 +62,7 @@ Terminal menu and Telegram panel (domain and IP blurred):
 
 ## Configuration (required)
 
-Before running an installer, edit `configsetup.config`. All setup entrypoints validate and read this shared file. Fork owners should change `usergit` and `reponame` to match their actual GitHub repository, and change `REPO_OWNER` / `REPO_NAME` near the top of `insitesetup.sh` so the bootstrap can fetch that fork's config file.
+Before running an installer, edit `configsetup.config`. All setup entrypoints validate and read this shared file. Fork owners should change `usergit` and `reponame` to match their actual GitHub repository, and change `REPO_OWNER` / `REPO_NAME` near the top of `insiteinstall.sh` so the bootstrap can fetch that fork's config file.
 
 ```ini
 Vpndomian=insite.armx1337.site
@@ -73,14 +73,14 @@ reponame=vps-autoscript
 sriptkeyname="vpn autoscript"
 ```
 
-The personal bootstrap uses `Vpndomian`. Running `install.sh` directly still asks a public installer for a domain unless `--domain` is passed.
+The canonical `insiteinstall.sh` is the only public install bootstrap. `insitesetup.sh`, `setup-full.sh install`, and direct `install.sh` calls route through it; the core `install.sh` runs only as an internal engine. The bootstrap uses `insite.armx1337.site` by default, or accepts a domain argument such as `mysitex.armx1337.site`.
 
 ## Install
 
 Run this single command on a fresh root VPS. The bootstrap reads the required `configsetup.config` file and uses its `Vpndomian` value; it downloads the complete installer package from GitHub into a temporary directory, runs the full setup, verifies the `menu` command, and removes the temporary download automatically:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/insitesetup.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/insiteinstall.sh | sudo bash
 ```
 
 The bootstrap downloads `setup-full.sh`, `install.sh`, the insiteVpn Manager installer and all required repository components from the same GitHub branch. SSH TCP/22 is retained by the underlying installer. The temporary archive and extracted setup files are removed when the bootstrap exits; installed services, configuration and logs are retained. After installation, the bootstrap verifies required files and syntax before changing the VPS, runs the core installer (19 stages), installs and verifies insiteVpn Manager, checks the `menu` and `insite-vpn` commands, validates the SSH configuration and restarts OpenSSH. Any missing required file or failed check stops the setup; it does not skip that stage or print success. Only after all checks pass does it clear the screen, show `INSTALL SUCCESSFUL` with the completed stage count, and wait for Enter to reboot the VPS (Ctrl+C cancels). Re-running the setup runs the installer again to repair/refresh the existing installation; it does not delete the existing project or account data.
@@ -99,7 +99,7 @@ If the command is not found, enter the project directory and run the setup entry
 
 ```bash
 cd /root/vps-autoscript
-sudo bash insitesetup.sh
+sudo bash insiteinstall.sh
 ```
 
 After installation, type `menu` to open the main menu. Select **FIXUPDATE** to pull the latest development fixes from GitHub (with backups), **Web Panel**, or **Auto Reboot**. The optional **insiteVpn Manager** is added as **18** by the setup entrypoint; select it to open the repair/diagnostics submenu, then exit to return to the main menu. The web panel is available at `https://your-domain:2083`. On first visit, enter the one-time setup code printed by the installer. After it is verified, the separate Admin Configuration screen lets you create the administrator username and password. The one-time code is not your admin password and cannot be reused after setup. The setup entrypoint also offers:
