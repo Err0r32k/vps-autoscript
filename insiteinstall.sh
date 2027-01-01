@@ -57,7 +57,7 @@ while [[ $# -gt 0 ]]; do
       DOMAIN="$1"; DOMAIN_SET=1; shift ;;
   esac
 done
-if [[ ! "$DOMAIN" =~ ^([A-Za-z0-9-]+\\.)+[A-Za-z]{2,}$ ]]; then
+if [[ ! "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]]; then
   fail "รูปแบบโดเมนไม่ถูกต้อง: $DOMAIN"
 fi
 # Ensure dig is available, then resolve the requested domain and compare it
