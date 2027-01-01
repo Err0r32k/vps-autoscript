@@ -4,7 +4,7 @@ set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # Public install entrypoint: route through the canonical insiteinstall bootstrap.
-if [[ "${INSITE_INSTALL_INTERNAL:-0}" != "1" ]]; then
+if [[ "${INSITE_INSTALL_INTERNAL:-0}" != "1" && "${1:-}" == "install" ]]; then
   [[ -s "$ROOT/insiteinstall.sh" ]] || {
     echo "ERROR: canonical installer missing: $ROOT/insiteinstall.sh" >&2
     exit 1
@@ -179,6 +179,9 @@ PY
 }
 
 run_full_install() {
+  if [[ "${INSITE_INSTALL_INTERNAL:-0}" != "1" ]]; then
+    exec bash "$ROOT/insiteinstall.sh" install "$@"
+  fi
   ensure_source_file "install.sh"
   ensure_source_file "insite-openvpn-manager/install.sh"
   ensure_source_file "insite-openvpn-manager/manager.sh"
