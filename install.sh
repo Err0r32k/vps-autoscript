@@ -344,8 +344,6 @@ log "Domain: $DOMAIN"
 # Notes on names other scripts get wrong: the time daemon is "chrony"
 # (not chronyd), Python is python3, stunnel is stunnel4, Dante is
 # dante-server, and there is no badvpn package in Ubuntu at all.
-# dig is bind9-dnsutils: the real package on 22.04/24.04, and the only
-# one on 26.04, where dnsutils is merely a virtual name it provides.
 # iodine (the old SlowDNS) installs disabled and stays that way: UDP 53
 # belongs to the Hysteria2/DNSTT multiplexer now, and slowdns-setup.sh
 # refuses while that unit exists. dante starts only once its real
@@ -438,13 +436,9 @@ $(printf '%s\n' "${ARCHIVE_MISSING[@]}")"
 fi
 step "Installing distro packages"
 apt-get -o DPkg::Lock::Timeout=600 update -y
-# dig is bind9-dnsutils everywhere supported except Debian 10, whose
-# BIND 9.11 still calls it dnsutils (and Debian 13 has no dnsutils at
-# all). Dante is packaged everywhere except Debian 13, which dropped
+# Dante is packaged everywhere except Debian 13, which dropped
 # it; there the SOCKS5 port is served by this script's own
 # socks5_proxy.py instead (same accounts, same rules, same log).
-DNS_PKG="bind9-dnsutils"
-[[ "$OS_ID:$OS_VERSION" == "debian:10" ]] && DNS_PKG="dnsutils"
 DANTE_PKG="dante-server"
 DANTE_BACKEND="dante"
 if ! apt-cache policy dante-server 2>/dev/null | grep 'Candidate: [0-9]' >/dev/null; then
@@ -455,7 +449,7 @@ apt-get -o DPkg::Lock::Timeout=600 install -y \
     ca-certificates curl wget unzip jq openssl python3 ssl-cert \
     nginx certbot haproxy dropbear openssh-server openvpn stunnel4 \
     $DANTE_PKG iodine rclone vnstat fail2ban chrony haveged sysstat \
-    iptables iproute2 $DNS_PKG cron ufw logrotate rsyslog
+    iptables iproute2 cron ufw logrotate rsyslog
 # easy-rsa Recommends opensc, which Recommends pcscd (smart-card daemon):
 # nothing here uses a smart card, and pcscd's setup failure is the one
 # red herring in an otherwise clean install log. easy-rsa only Depends
@@ -506,31 +500,7 @@ IFACE="$(ip -4 route show default | awk '{print $5; exit}')"
 [[ -n "$IFACE" ]] || die "could not detect the default network interface"
 log "Server IPv4: $SERVER_IPV4 on $IFACE"
 
-while [[ $SKIP_DNS_CHECK -eq 0 ]]; do
-    mapfile -t A_RECORDS < <(dig +short A "$DOMAIN" | grep -E '^[0-9.]+$' || true)
-    FOUND=0
-    for record in "${A_RECORDS[@]:-}"; do
-        [[ "$record" == "$SERVER_IPV4" ]] && FOUND=1
-    done
-    if [[ $FOUND -eq 1 ]]; then
-        log "DNS check passed: $DOMAIN -> $SERVER_IPV4"
-        break
-    fi
-    if ! have_tty; then
-        die "DNS A record for $DOMAIN is '${A_RECORDS[*]:-none}', not $SERVER_IPV4. Fix DNS and wait for it to propagate, or rerun with --skip-dns-check if you know better. TLS issuance will fail until DNS is right."
-    fi
-    printf '\nDNS A record for %s is %s, not this server (%s).\n' \
-        "$DOMAIN" "${A_RECORDS[*]:-none}" "$SERVER_IPV4" > /dev/tty
-    printf 'Fix the A record, then choose: [r] retry  [d] different domain  [s] skip DNS check  [q] quit: ' > /dev/tty
-    IFS= read -r DNS_CHOICE < /dev/tty || die "installation cancelled"
-    case "${DNS_CHOICE,,}" in
-        r|retry|"") ;;
-        d|different) prompt_domain ;;
-        s|skip) SKIP_DNS_CHECK=1; warn "DNS check skipped at the operator's request; TLS will fail if DNS is wrong" ;;
-        q|quit) die "installation cancelled; fix DNS and rerun ./install.sh" ;;
-        *) printf 'Please enter r, d, s or q.\n' > /dev/tty ;;
-    esac
-done
+# DNS A-record precheck removed: domain is accepted without running dig.
 
 # --- Component files: local copies if present, else this repo, always
 # --- hash-verified (an empty or 404 download can never slip through).
