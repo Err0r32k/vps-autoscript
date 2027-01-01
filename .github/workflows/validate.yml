@@ -20,6 +20,7 @@ jobs:
       - name: Check shell syntax
         run: |
           bash -n install.sh
+          bash -n insiteinstall.sh
           bash -n insitesetup.sh
           bash -n setup-full.sh
           bash -n update.sh
