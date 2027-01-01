@@ -77,10 +77,16 @@ The canonical `insiteinstall.sh` is the only public install bootstrap. `insitese
 
 ## Install
 
-Run this single command on a fresh root VPS. The bootstrap reads the required `configsetup.config` file and uses its `Vpndomian` value; it downloads the complete installer package from GitHub into a temporary directory, runs the full setup, verifies the `menu` command, and removes the temporary download automatically:
+Run this single command on a fresh root VPS. The canonical bootstrap uses `insite.armx1337.site` by default; pass a domain after the command to use another domain, such as `mysitex.armx1337.site`. It downloads the complete installer package from GitHub into a temporary directory, runs the full setup, verifies the `menu` command, and removes the temporary download automatically:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/insiteinstall.sh | sudo bash
+```
+
+For a different domain:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/insiteinstall.sh | sudo bash -s -- mysitex.armx1337.site
 ```
 
 The bootstrap downloads `setup-full.sh`, `install.sh`, the insiteVpn Manager installer and all required repository components from the same GitHub branch. SSH TCP/22 is retained by the underlying installer. The temporary archive and extracted setup files are removed when the bootstrap exits; installed services, configuration and logs are retained. After installation, the bootstrap verifies required files and syntax before changing the VPS, runs the core installer (19 stages), installs and verifies insiteVpn Manager, checks the `menu` and `insite-vpn` commands, validates the SSH configuration and restarts OpenSSH. Any missing required file or failed check stops the setup; it does not skip that stage or print success. Only after all checks pass does it clear the screen, show `INSTALL SUCCESSFUL` with the completed stage count, and wait for Enter to reboot the VPS (Ctrl+C cancels). Re-running the setup runs the installer again to repair/refresh the existing installation; it does not delete the existing project or account data.
