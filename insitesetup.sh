@@ -40,6 +40,30 @@ DOMAIN="${1:-insite.armx1337.site}"
 if [[ ! "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]]; then
   fail "รูปแบบโดเมนไม่ถูกต้อง: $DOMAIN"
 fi
+# Ensure dig is available, then resolve the requested domain and compare it
+# with this VPS public IPv4 before starting the full installer.
+if ! command -v dig >/dev/null 2>&1; then
+  say "ไม่พบ dig — กำลังติดตั้ง dnsutils"
+  command -v apt-get >/dev/null 2>&1 || fail "ไม่พบ apt-get สำหรับติดตั้ง dig"
+  apt-get update -y
+  DEBIAN_FRONTEND=noninteractive apt-get install -y dnsutils
+fi
+command -v dig >/dev/null 2>&1 || fail "ติดตั้ง dig ไม่สำเร็จ"
+
+SERVER_IPV4="$(curl -4 -fsS --max-time 10 https://api.ipify.org || true)"
+[[ "$SERVER_IPV4" =~ ^([0-9]{1,3}\\.){3}[0-9]{1,3}$ ]] || fail "ตรวจหา Server IPv4 ไม่สำเร็จ"
+say "Server IPv4: $SERVER_IPV4"
+
+mapfile -t DOMAIN_IPS < <(dig +short "$DOMAIN" | grep -E '^([0-9]{1,3}\\.){3}[0-9]{1,3}$' | sort -u)
+if [[ "${#DOMAIN_IPS[@]}" -eq 0 ]]; then
+  fail "dig +short $DOMAIN ไม่พบ IPv4 — ตรวจสอบ DNS A record ก่อนติดตั้ง"
+fi
+printf '[insiteVpn setup] DNS IPv4: %s\\n' "${DOMAIN_IPS[*]}"
+if ! printf '%s\\n' "${DOMAIN_IPS[@]}" | grep -Fxq "$SERVER_IPV4"; then
+  fail "โดเมน $DOMAIN ชี้ไปที่ ${DOMAIN_IPS[*]} ไม่ตรงกับ Server IPv4 $SERVER_IPV4 — แก้ DNS A record ให้ชี้มาที่ VPS ก่อน"
+fi
+say "ตรวจสอบ DNS ผ่าน: $DOMAIN -> $SERVER_IPV4"
+
 REPO_OWNER="$usergit"
 REPO_NAME="$reponame"
 say "Config: $vpnname · Powered by $powerby"
