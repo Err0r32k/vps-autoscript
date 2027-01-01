@@ -85,7 +85,7 @@ DISPLAY_NAME="Powered by ${powerby}"
 # commit whenever manage.py, ssh_ws_proxy.py, ssh_payload_proxy.py,
 # telegram_bot.py, udp53_mux.py, web_panel.py, socks5_proxy.py or
 # openvpn_dns.py changes.
-MANAGE_SHA256="3d246f40448030766dd587921e2b310a0897ca6d091f7e4b4848d9d711efe908"
+MANAGE_SHA256="44f88bc87873985a7b7b8342c4fa49107243284cdc9ce635b550d46fc6c8184d"
 WS_SHA256="6cc655106eb292e8b0da00cbe2f38b770f16bd80c10bc675a6562db5a3d0714a"
 TELEGRAM_SHA256="48344f6d5466d01606e0897a62a8c4e45614cbb857e65434ddca3f02f66a834c"
 UDP53_SHA256="978c4dcd8d35fd330e22f2773d924d8dc250123b014fd6ba1c56492ac32547b7"
