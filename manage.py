@@ -12601,6 +12601,20 @@ def _main_bandwidth_menu():
     _pause()
 
 
+def _insite_manager_menu(state):
+    """Open the optional insiteVpn Manager and return to the main menu."""
+    executable = shutil.which("insite-vpn")
+    if not executable:
+        print(_warn("\\n  insiteVpn Manager is not installed."))
+        _pause()
+        return
+    try:
+        subprocess.run([executable], check=False)
+    except OSError as exc:
+        print(_bad(f"  Could not open insiteVpn Manager: {exc}"))
+        _pause()
+
+
 def interactive(state):
     menus = [
         ("SSH", "22 · WS · SSL", lambda: _protocol_menu(state, "ssh")),
@@ -12627,6 +12641,8 @@ def interactive(state):
          lambda: _auto_reboot_menu(state)),
         ("Bandwidth", "vnStat · VPS RX/TX traffic",
          _main_bandwidth_menu),
+        ("insiteVpn Manager", "repair · diagnose · status",
+         lambda: _insite_manager_menu(state)),
     ]
     while True:
         _clear()
