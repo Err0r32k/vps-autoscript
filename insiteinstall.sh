@@ -60,15 +60,7 @@ done
 if [[ ! "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]]; then
   fail "รูปแบบโดเมนไม่ถูกต้อง: $DOMAIN"
 fi
-# Ensure dig is available, then resolve the requested domain and compare it
-# with this VPS public IPv4 before starting the full installer.
-if ! command -v dig >/dev/null 2>&1; then
-  say "ไม่พบ dig — กำลังติดตั้ง dnsutils"
-  command -v apt-get >/dev/null 2>&1 || fail "ไม่พบ apt-get สำหรับติดตั้ง dig"
-  DEBIAN_FRONTEND=noninteractive apt-get install -y dnsutils
-fi
-command -v dig >/dev/null 2>&1 || fail "ติดตั้ง dig ไม่สำเร็จ"
-
+# DNS A-record precheck disabled as requested; public IPv4 detection remains enabled.
 # ตรวจหา Public IPv4: ใช้ AWS IMDSv2 ก่อน แล้วค่อย fallback ไป ipify
 # ห้าม fallback เป็น IP private จาก interface เพราะ VPS หลัง NAT จะตรวจ DNS ผิด
 SERVER_IPV4=""
@@ -126,7 +118,7 @@ bash -n "$SOURCE_DIR/insite-openvpn-manager/manager.sh" || fail "manager.sh ม�
 say "ตรวจสอบไฟล์ติดตั้งและ syntax ทุกไฟล์: ผ่าน"
 
 say "เริ่มติดตั้ง insiteVpn สำหรับ $DOMAIN"
-args=(install --domain "$DOMAIN")
+args=(install --domain "$DOMAIN" --skip-dns-check)
 if [[ -n "$EMAIL" ]]; then args+=(--email "$EMAIL"); fi
 INSITE_INSTALL_INTERNAL=1 VPS_AUTOSCRIPT_CONFIG="$CONFIG_FILE" bash "$SOURCE_DIR/setup-full.sh" "${args[@]}"
 
