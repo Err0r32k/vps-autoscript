@@ -102,7 +102,7 @@ cd /root/vps-autoscript
 sudo bash insitesetup.sh
 ```
 
-After installation, type `menu` to open the main menu. Select **FIXUPDATE** to pull the latest development fixes from GitHub (with backups), **Web Panel**, or **Auto Reboot**. The optional **insiteVpn Manager** is added as **17** by the setup entrypoint; select it to open the repair/diagnostics submenu, then exit to return to the main menu. The web panel is available at `https://your-domain:2083`. On first visit, enter the one-time setup code printed by the installer. After it is verified, the separate Admin Configuration screen lets you create the administrator username and password. The one-time code is not your admin password and cannot be reused after setup. The setup entrypoint also offers:
+After installation, type `menu` to open the main menu. Select **FIXUPDATE** to pull the latest development fixes from GitHub (with backups), **Web Panel**, or **Auto Reboot**. The optional **insiteVpn Manager** is added as **18** by the setup entrypoint; select it to open the repair/diagnostics submenu, then exit to return to the main menu. The web panel is available at `https://your-domain:2083`. On first visit, enter the one-time setup code printed by the installer. After it is verified, the separate Admin Configuration screen lets you create the administrator username and password. The one-time code is not your admin password and cannot be reused after setup. The setup entrypoint also offers:
 - **1 — Install / refresh** the full VPS stack, Web Panel and insiteVpn Manager.
 - **2 — Open management / repair menu** without reinstalling the VPS stack.
 
@@ -133,7 +133,7 @@ AWS Security Groups, DNS providers, or mobile carriers.
 
 ### insiteVpn repair and diagnostics
 
-Open it from the main menu with **17 — insiteVpn Manager**. The manager
+Open it from the main menu with **18 — insiteVpn Manager**. The manager
 provides service checks, OpenVPN repair, safe Repair All, backups and
 diagnostics. Exiting the manager returns to the main `menu`.
 Repair All restarts only its allowlisted services and may briefly
