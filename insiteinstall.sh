@@ -86,15 +86,7 @@ valid_ipv4() {
 valid_ipv4 "$SERVER_IPV4" || fail "ตรวจหา Public IPv4 ของ VPS ไม่สำเร็จ (AWS metadata และ ipify ใช้งานไม่ได้)"
 say "Server Public IPv4: $SERVER_IPV4"
 
-mapfile -t DOMAIN_IPS < <(dig +short A "$DOMAIN" | grep -E '^([0-9]{1,3}\.){3}[0-9]{1,3}$' | sort -u)
-if [[ "${#DOMAIN_IPS[@]}" -eq 0 ]]; then
-  fail "dig +short $DOMAIN ไม่พบ IPv4 — ตรวจสอบ DNS A record ก่อนติดตั้ง"
-fi
-printf '[insiteVpn setup] DNS IPv4: %s\n' "${DOMAIN_IPS[*]}"
-if ! printf '%s\n' "${DOMAIN_IPS[@]}" | grep -Fxq "$SERVER_IPV4"; then
-  fail "โดเมน $DOMAIN ชี้ไปที่ ${DOMAIN_IPS[*]} ไม่ตรงกับ Server IPv4 $SERVER_IPV4 — แก้ DNS A record ให้ชี้มาที่ VPS ก่อน"
-fi
-say "ตรวจสอบ DNS ผ่าน: $DOMAIN -> $SERVER_IPV4"
+# DNS A-record lookup/comparison intentionally omitted; installer proceeds using the supplied domain.
 
 REPO_OWNER="$usergit"
 REPO_NAME="$reponame"
