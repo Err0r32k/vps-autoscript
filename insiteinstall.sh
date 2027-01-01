@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # insiteVpn one-file bootstrap; values come from configsetup.config
-# Usage: curl -fsSL https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/insitesetup.sh | sudo bash
+# Canonical insiteVpn bootstrap. All public install entrypoints route here.
 set -Eeuo pipefail
 
 REPO_OWNER="${REPO_OWNER:-Err0r32K}"
@@ -36,10 +36,53 @@ for key in Vpndomian vpnname powerby usergit reponame sriptkeyname; do
 done
 [[ "$usergit" =~ ^[A-Za-z0-9-]+$ && "$reponame" =~ ^[A-Za-z0-9_.-]+$ ]] || fail "usergit/reponame ไม่ถูกต้อง"
 # Default to the primary insite domain; an optional first argument overrides it.
-DOMAIN="${1:-insite.armx1337.site}"
+DOMAIN="insite.armx1337.site"
+if [[ "${1:-}" == "install" ]]; then
+  shift
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --domain)
+        [[ $# -ge 2 ]] || fail "ต้องระบุโดเมนหลัง --domain"
+        DOMAIN="$2"; shift 2 ;;
+      --email)
+        [[ $# -ge 2 ]] || fail "ต้องระบุอีเมลหลัง --email"
+        EMAIL="$2"; shift 2 ;;
+      --help|-h)
+        echo "Usage: bash insiteinstall.sh [DOMAIN] | install --domain DOMAIN [--email EMAIL]"
+        exit 0 ;;
+      *) fail "อาร์กิวเมนต์ไม่รู้จัก: $1" ;;
+    esac
+  done
+else
+  if [[ $# -gt 0 ]]; then DOMAIN="$1"; shift; fi
+  [[ $# -eq 0 ]] || fail "Usage: bash insiteinstall.sh [DOMAIN]"
+fi
 if [[ ! "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]]; then
   fail "รูปแบบโดเมนไม่ถูกต้อง: $DOMAIN"
 fi
+# Ensure dig is available, then resolve the requested domain and compare it
+# with this VPS public IPv4 before starting the full installer.
+if ! command -v dig >/dev/null 2>&1; then
+  say "ไม่พบ dig — กำลังติดตั้ง dnsutils"
+  command -v apt-get >/dev/null 2>&1 || fail "ไม่พบ apt-get สำหรับติดตั้ง dig"
+  DEBIAN_FRONTEND=noninteractive apt-get install -y dnsutils
+fi
+command -v dig >/dev/null 2>&1 || fail "ติดตั้ง dig ไม่สำเร็จ"
+
+SERVER_IPV4="$(curl -4 -fsS --max-time 10 https://api.ipify.org || true)"
+[[ "$SERVER_IPV4" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || fail "ตรวจหา Server IPv4 ไม่สำเร็จ"
+say "Server IPv4: $SERVER_IPV4"
+
+mapfile -t DOMAIN_IPS < <(dig +short "$DOMAIN" | grep -E '^([0-9]{1,3}\.){3}[0-9]{1,3}$' | sort -u)
+if [[ "${#DOMAIN_IPS[@]}" -eq 0 ]]; then
+  fail "dig +short $DOMAIN ไม่พบ IPv4 — ตรวจสอบ DNS A record ก่อนติดตั้ง"
+fi
+printf '[insiteVpn setup] DNS IPv4: %s\n' "${DOMAIN_IPS[*]}"
+if ! printf '%s\n' "${DOMAIN_IPS[@]}" | grep -Fxq "$SERVER_IPV4"; then
+  fail "โดเมน $DOMAIN ชี้ไปที่ ${DOMAIN_IPS[*]} ไม่ตรงกับ Server IPv4 $SERVER_IPV4 — แก้ DNS A record ให้ชี้มาที่ VPS ก่อน"
+fi
+say "ตรวจสอบ DNS ผ่าน: $DOMAIN -> $SERVER_IPV4"
+
 REPO_OWNER="$usergit"
 REPO_NAME="$reponame"
 say "Config: $vpnname · Powered by $powerby"
@@ -64,7 +107,7 @@ say "ตรวจสอบไฟล์ติดตั้งและ syntax ท�
 say "เริ่มติดตั้ง insiteVpn สำหรับ $DOMAIN"
 args=(install --domain "$DOMAIN")
 if [[ -n "$EMAIL" ]]; then args+=(--email "$EMAIL"); fi
-VPS_AUTOSCRIPT_CONFIG="$CONFIG_FILE" bash "$SOURCE_DIR/setup-full.sh" "${args[@]}"
+INSITE_INSTALL_INTERNAL=1 VPS_AUTOSCRIPT_CONFIG="$CONFIG_FILE" bash "$SOURCE_DIR/setup-full.sh" "${args[@]}"
 
 say "ตรวจสอบผลหลังติดตั้ง"
 command -v menu >/dev/null 2>&1 || fail "ไม่พบคำสั่ง menu"
