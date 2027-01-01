@@ -243,17 +243,20 @@ if label not in source:
 '''
     if "def _insite_manager_menu(state):" not in source:
         source = source.replace(anchor, helper + anchor, 1)
-    old = '''        ("Auto Reboot", "6h · 12h · 24h · 30d",
-         lambda: _auto_reboot_menu(state)),
+    old = '''        ("Bandwidth", "vnStat · VPS RX/TX traffic",
+         _main_bandwidth_menu),
     ]'''
-    new = '''        ("Auto Reboot", "6h · 12h · 24h · 30d",
-         lambda: _auto_reboot_menu(state)),
+    new = '''        ("Bandwidth", "vnStat · VPS RX/TX traffic",
+         _main_bandwidth_menu),
         ("insiteVpn Manager", "repair · diagnose · status",
          lambda: _insite_manager_menu(state)),
     ]'''
     if old not in source:
-        raise SystemExit("Cannot integrate insiteVpn Manager: Auto Reboot menu anchor missing.")
-    source = source.replace(old, new, 1)
+        # The Manager may already be present in the repository's canonical menu.
+        if '("insiteVpn Manager", "repair · diagnose · status"' not in source:
+            raise SystemExit("Cannot integrate insiteVpn Manager: Bandwidth menu anchor missing.")
+    else:
+        source = source.replace(old, new, 1)
 
 compile(source, path, "exec")
 mode = os.stat(path).st_mode & 0o777
