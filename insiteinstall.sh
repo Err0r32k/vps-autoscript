@@ -125,20 +125,16 @@ except Exception as exc:
     raise SystemExit(f"manage.py syntax verification failed: {exc}")
 print("manage.py syntax verification: OK")
 PY
-say "ตรวจสอบ SSH TCP/22 ก่อนรีสตาร์ท"
-sshd -t || fail "sshd config ไม่ผ่าน หยุดก่อนรีสตาร์ทเพื่อป้องกัน SSH หลุด"
-systemctl daemon-reload
-systemctl restart ssh || fail "รีสตาร์ท OpenSSH ไม่สำเร็จ — หยุดและยังไม่รีบูท VPS"
-systemctl is-active --quiet ssh || fail "OpenSSH ไม่ active หลังรีสตาร์ท"
-clear
+say "ตรวจสอบ SSH TCP/22 โดยไม่รีสตาร์ท SSH"
+sshd -t || fail "sshd config ไม่ผ่าน — ไม่แก้ไขหรือรีสตาร์ท SSH เพื่อป้องกันการหลุด"
+command -v ss >/dev/null 2>&1 || fail "ไม่พบคำสั่ง ss สำหรับตรวจสอบพอร์ต SSH"
+ss -H -ltn 'sport = :22' | grep -q . || fail "ไม่พบ SSH listener ที่พอร์ต 22 — หยุดโดยไม่รีสตาร์ท SSH หรือรีบูท VPS"
 printf '\n========================================\n'
 printf '       insiteVpn INSTALL SUCCESSFUL\n'
 printf '          Power By ArmX1337\n'
 printf '========================================\n'
 printf 'Completed: core installer 19/19 stages + manager + final checks\n'
-printf 'Verified: menu, manager, SSH configuration and SSH service\n'
-printf 'SSH port 22 configuration was preserved.\n\n'
-say "กด Enter เพื่อรีบูท VPS ทันที (กด Ctrl+C เพื่อยกเลิก)"
-read -r _ </dev/tty
-say "กำลังรีบูท VPS..."
-systemctl reboot
+printf 'Verified: menu, manager, SSH configuration and TCP port 22 listener\n'
+printf 'SSH service/socket were not restarted.\n'
+printf 'VPS was NOT rebooted. Installation is complete.\n'
+printf 'You may reboot manually later if required.\n\n'
