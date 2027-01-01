@@ -35,12 +35,10 @@ for key in Vpndomian vpnname powerby usergit reponame sriptkeyname; do
   [[ -n "${!key:-}" ]] || fail "configsetup.config ไม่มีค่า $key"
 done
 [[ "$usergit" =~ ^[A-Za-z0-9-]+$ && "$reponame" =~ ^[A-Za-z0-9_.-]+$ ]] || fail "usergit/reponame ไม่ถูกต้อง"
-DOMAIN="$Vpndomian"
-# On an existing VPS, preserve the domain already stored by the installer.
-EXISTING_STATE="/etc/vps-autoscript/state.json"
-if [[ -s "$EXISTING_STATE" ]]; then
-  SAVED_DOMAIN="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("domain", ""))' "$EXISTING_STATE" 2>/dev/null || true)"
-  [[ -z "$SAVED_DOMAIN" ]] || DOMAIN="$SAVED_DOMAIN"
+# Default to the primary insite domain; an optional first argument overrides it.
+DOMAIN="${1:-insite.armx1337.site}"
+if [[ ! "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]]; then
+  fail "รูปแบบโดเมนไม่ถูกต้อง: $DOMAIN"
 fi
 REPO_OWNER="$usergit"
 REPO_NAME="$reponame"
