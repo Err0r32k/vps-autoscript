@@ -71,6 +71,14 @@ die() { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "Run as root: bash update.sh"
 command -v git >/dev/null 2>&1 || die "git is required"
+
+# The updater only deploys application components; it must never restart
+# OpenSSH or ssh.socket. Refuse early if the administrator's primary
+# SSH port is already unavailable, rather than risk an inaccessible VPS.
+if ! ss -H -ltn 'sport = :22' 2>/dev/null | grep -q .; then
+  die "SSH port 22 is not listening; refusing update. Restore admin SSH access first."
+fi
+log "SSH port 22 is listening; update will leave ssh.service and ssh.socket untouched."
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "This directory is not a Git repository"
 [[ "$(git remote get-url origin 2>/dev/null || true)" == "$REPO_URL" ]] || die "Unexpected origin URL; refusing to update this directory"
 git fetch --prune origin "$BRANCH" || die "Could not fetch origin/$BRANCH"
