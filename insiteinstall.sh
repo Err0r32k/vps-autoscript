@@ -37,27 +37,27 @@ done
 [[ "$usergit" =~ ^[A-Za-z0-9-]+$ && "$reponame" =~ ^[A-Za-z0-9_.-]+$ ]] || fail "usergit/reponame ไม่ถูกต้อง"
 # Default to the primary insite domain; an optional first argument overrides it.
 DOMAIN="insite.armx1337.site"
-if [[ "${1:-}" == "install" ]]; then
-  shift
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      --domain)
-        [[ $# -ge 2 ]] || fail "ต้องระบุโดเมนหลัง --domain"
-        DOMAIN="$2"; shift 2 ;;
-      --email)
-        [[ $# -ge 2 ]] || fail "ต้องระบุอีเมลหลัง --email"
-        EMAIL="$2"; shift 2 ;;
-      --help|-h)
-        echo "Usage: bash insiteinstall.sh [DOMAIN] | install --domain DOMAIN [--email EMAIL]"
-        exit 0 ;;
-      *) fail "อาร์กิวเมนต์ไม่รู้จัก: $1" ;;
-    esac
-  done
-else
-  if [[ $# -gt 0 ]]; then DOMAIN="$1"; shift; fi
-  [[ $# -eq 0 ]] || fail "Usage: bash insiteinstall.sh [DOMAIN]"
-fi
-if [[ ! "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]]; then
+DOMAIN_SET=0
+if [[ "${1:-}" == "install" ]]; then shift; fi
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --domain)
+      [[ $# -ge 2 ]] || fail "ต้องระบุโดเมนหลัง --domain"
+      DOMAIN="$2"; DOMAIN_SET=1; shift 2 ;;
+    --email)
+      [[ $# -ge 2 ]] || fail "ต้องระบุอีเมลหลัง --email"
+      EMAIL="$2"; shift 2 ;;
+    --help|-h)
+      echo "Usage: bash insiteinstall.sh [DOMAIN] | install [--domain DOMAIN] [--email EMAIL]"
+      exit 0 ;;
+    -*)
+      fail "อาร์กิวเมนต์ไม่รู้จัก: $1" ;;
+    *)
+      [[ "$DOMAIN_SET" -eq 0 ]] || fail "ระบุโดเมนซ้ำ"
+      DOMAIN="$1"; DOMAIN_SET=1; shift ;;
+  esac
+done
+if [[ ! "$DOMAIN" =~ ^([A-Za-z0-9-]+\\.)+[A-Za-z]{2,}$ ]]; then
   fail "รูปแบบโดเมนไม่ถูกต้อง: $DOMAIN"
 fi
 # Ensure dig is available, then resolve the requested domain and compare it
