@@ -45,7 +45,6 @@ fi
 if ! command -v dig >/dev/null 2>&1; then
   say "ไม่พบ dig — กำลังติดตั้ง dnsutils"
   command -v apt-get >/dev/null 2>&1 || fail "ไม่พบ apt-get สำหรับติดตั้ง dig"
-  apt-get update -y
   DEBIAN_FRONTEND=noninteractive apt-get install -y dnsutils
 fi
 command -v dig >/dev/null 2>&1 || fail "ติดตั้ง dig ไม่สำเร็จ"
