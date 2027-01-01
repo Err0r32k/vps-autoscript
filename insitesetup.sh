@@ -51,15 +51,15 @@ fi
 command -v dig >/dev/null 2>&1 || fail "ติดตั้ง dig ไม่สำเร็จ"
 
 SERVER_IPV4="$(curl -4 -fsS --max-time 10 https://api.ipify.org || true)"
-[[ "$SERVER_IPV4" =~ ^([0-9]{1,3}\\.){3}[0-9]{1,3}$ ]] || fail "ตรวจหา Server IPv4 ไม่สำเร็จ"
+[[ "$SERVER_IPV4" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || fail "ตรวจหา Server IPv4 ไม่สำเร็จ"
 say "Server IPv4: $SERVER_IPV4"
 
-mapfile -t DOMAIN_IPS < <(dig +short "$DOMAIN" | grep -E '^([0-9]{1,3}\\.){3}[0-9]{1,3}$' | sort -u)
+mapfile -t DOMAIN_IPS < <(dig +short "$DOMAIN" | grep -E '^([0-9]{1,3}\.){3}[0-9]{1,3}$' | sort -u)
 if [[ "${#DOMAIN_IPS[@]}" -eq 0 ]]; then
   fail "dig +short $DOMAIN ไม่พบ IPv4 — ตรวจสอบ DNS A record ก่อนติดตั้ง"
 fi
-printf '[insiteVpn setup] DNS IPv4: %s\\n' "${DOMAIN_IPS[*]}"
-if ! printf '%s\\n' "${DOMAIN_IPS[@]}" | grep -Fxq "$SERVER_IPV4"; then
+printf '[insiteVpn setup] DNS IPv4: %s\n' "${DOMAIN_IPS[*]}"
+if ! printf '%s\n' "${DOMAIN_IPS[@]}" | grep -Fxq "$SERVER_IPV4"; then
   fail "โดเมน $DOMAIN ชี้ไปที่ ${DOMAIN_IPS[*]} ไม่ตรงกับ Server IPv4 $SERVER_IPV4 — แก้ DNS A record ให้ชี้มาที่ VPS ก่อน"
 fi
 say "ตรวจสอบ DNS ผ่าน: $DOMAIN -> $SERVER_IPV4"
