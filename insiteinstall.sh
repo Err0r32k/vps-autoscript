@@ -69,11 +69,32 @@ if ! command -v dig >/dev/null 2>&1; then
 fi
 command -v dig >/dev/null 2>&1 || fail "ติดตั้ง dig ไม่สำเร็จ"
 
-SERVER_IPV4="$(curl -4 -fsS --max-time 10 https://api.ipify.org || true)"
-[[ "$SERVER_IPV4" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || fail "ตรวจหา Server IPv4 ไม่สำเร็จ"
-say "Server IPv4: $SERVER_IPV4"
+# ตรวจหา Public IPv4: ใช้ AWS IMDSv2 ก่อน แล้วค่อย fallback ไป ipify
+# ห้าม fallback เป็น IP private จาก interface เพราะ VPS หลัง NAT จะตรวจ DNS ผิด
+SERVER_IPV4=""
+IMDS_TOKEN="$(curl --noproxy '*' -fsS --connect-timeout 2 --max-time 3 \
+  -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' \
+  http://169.254.169.254/latest/api/token 2>/dev/null || true)"
+if [[ -n "$IMDS_TOKEN" ]]; then
+  SERVER_IPV4="$(curl --noproxy '*' -fsS --connect-timeout 2 --max-time 3 \
+    -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" \
+    http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null || true)"
+fi
+if [[ ! "$SERVER_IPV4" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+  SERVER_IPV4="$(curl -4 -fsS --max-time 10 https://api.ipify.org 2>/dev/null || true)"
+fi
+valid_ipv4() {
+  local ip="$1" octet
+  [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  IFS=. read -r -a octets <<< "$ip"
+  for octet in "${octets[@]}"; do
+    [[ "$octet" =~ ^[0-9]+$ ]] && ((10#$octet <= 255)) || return 1
+  done
+}
+valid_ipv4 "$SERVER_IPV4" || fail "ตรวจหา Public IPv4 ของ VPS ไม่สำเร็จ (AWS metadata และ ipify ใช้งานไม่ได้)"
+say "Server Public IPv4: $SERVER_IPV4"
 
-mapfile -t DOMAIN_IPS < <(dig +short "$DOMAIN" | grep -E '^([0-9]{1,3}\.){3}[0-9]{1,3}$' | sort -u)
+mapfile -t DOMAIN_IPS < <(dig +short A "$DOMAIN" | grep -E '^([0-9]{1,3}\.){3}[0-9]{1,3}$' | sort -u)
 if [[ "${#DOMAIN_IPS[@]}" -eq 0 ]]; then
   fail "dig +short $DOMAIN ไม่พบ IPv4 — ตรวจสอบ DNS A record ก่อนติดตั้ง"
 fi
