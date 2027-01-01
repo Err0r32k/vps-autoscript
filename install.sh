@@ -54,7 +54,7 @@
 # Hysteria2 binary is pinned for amd64 only). Run as root:
 #   ./install.sh
 # It asks for the domain. Automation may instead pass
-# --domain NAME [--email ADDRESS] [--skip-dns-check].
+# --domain NAME [--email ADDRESS].
 
 set -Eeuo pipefail
 
