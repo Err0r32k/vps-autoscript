@@ -157,7 +157,6 @@ SPEEDTEST_BIN_SHA256="31f1124c5ab8acdae6b9fe1741e704df420f9f2e7d429679fabe620754
 
 DOMAIN="${DOMAIN:-}"
 EMAIL="${EMAIL:-}"
-SKIP_DNS_CHECK=0
 LOG_FILE="/var/log/vps-autoscript-install.log"
 STATE_DIR="/etc/vps-autoscript"
 LIB_DIR="/usr/local/lib/vps-autoscript"
@@ -254,7 +253,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --domain) DOMAIN="${2:?--domain needs a value}"; shift 2 ;;
         --email)  EMAIL="${2:?--email needs a value}"; shift 2 ;;
-        --skip-dns-check) SKIP_DNS_CHECK=1; shift ;;
+        --skip-dns-check) warn "--skip-dns-check is deprecated; a public A/AAAA record is still required for HTTP-01 TLS."; shift ;;
         -h|--help) sed -n '2,49p' "$0"; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
@@ -338,6 +337,52 @@ elif ! valid_domain "$DOMAIN"; then
     fi
 fi
 log "Domain: $DOMAIN"
+
+# HTTP-01 certificates require a publicly resolvable A or AAAA record.
+# Use Google's DNS-over-HTTPS JSON endpoint; do not depend on the dig utility.
+# This checks record existence only (never compares or rewrites the target IP).
+dns_query_json() {
+    local qtype="$1"
+    curl --noproxy '*' -fsS --connect-timeout 5 --max-time 10 \
+        "https://dns.google/resolve?name=${DOMAIN}&type=${qtype}" 2>/dev/null || true
+}
+dns_json_has_record() {
+    local json="$1" record_type="$2"
+    [[ "$json" =~ \"Status\"[[:space:]]*:[[:space:]]*0 ]] &&
+        [[ "$json" =~ \"Answer\" ]] &&
+        [[ "$json" =~ \"type\"[[:space:]]*:[[:space:]]*${record_type}([,}]) ]]
+}
+check_public_dns_for_tls() {
+    local attempt a_json aaaa_json api_reachable=0
+    log "Checking public DNS records for HTTP-01 TLS validation"
+    for ((attempt = 1; attempt <= 20; attempt++)); do
+        a_json="$(dns_query_json A)"
+        aaaa_json="$(dns_query_json AAAA)"
+        [[ -n "$a_json" || -n "$aaaa_json" ]] && api_reachable=1
+        if dns_json_has_record "$a_json" 1 || dns_json_has_record "$aaaa_json" 28; then
+            log "Public DNS A/AAAA record found for $DOMAIN"
+            return 0
+        fi
+        # If the DNS-over-HTTPS endpoint itself is unreachable, let Certbot
+        # make the authoritative attempt instead of blocking installation.
+        if (( api_reachable == 0 )); then
+            warn "Public DNS precheck endpoint is unreachable; Certbot will perform the final validation."
+            return 0
+        fi
+        if (( attempt < 20 )); then
+            log "No public A/AAAA record yet for $DOMAIN (check $attempt/20); waiting 15 seconds for DNS propagation."
+            sleep 15
+        fi
+    done
+    die "No public A or AAAA record was found for $DOMAIN after 5 minutes.
+Create a DNS A record:
+  Name: the subdomain part of $DOMAIN
+  Content: this VPS public IPv4 address
+If this VPS does not use IPv6, do not create an AAAA record (or remove a stale one).
+Wait for DNS propagation, then rerun the same install command.
+No TLS certificate can be issued for an NXDOMAIN hostname using HTTP-01."
+}
+check_public_dns_for_tls
 
 # --- Packages: non-interactive, correct Ubuntu names, no full upgrade,
 # --- no timezone change --------------------------------------------------
