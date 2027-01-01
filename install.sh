@@ -839,15 +839,28 @@ wait_for_systemd_jobs
 if systemctl is-enabled --quiet ssh.socket 2>/dev/null; then
     SSH_SOCKET=1
     log "SSH is socket-activated; keeping ssh.socket for 22/2222/2223"
+    # Reload runs Ubuntu's sshd-socket-generator. Do not restart an
+    # already-correct socket: restarting ssh.socket can stop ssh.service
+    # and disconnect the administrator's active SSH session.
     systemctl daemon-reload
-    if ! systemctl restart ssh.socket; then
-        systemctl start ssh.socket || true
-        die "ssh.socket would not restart; your current session is untouched, see: journalctl -u ssh.socket"
+    if ssh_ports_listening; then
+        log "SSH ports 22/2222/2223 are already listening; skipping socket restart"
+    else
+        warn "SSH listener set needs updating; restarting ssh.socket once to apply Port directives"
+        if ! systemctl restart ssh.socket; then
+            systemctl start ssh.socket || true
+            die "ssh.socket would not restart; inspect: journalctl -u ssh.socket"
+        fi
     fi
 else
     systemctl enable ssh >/dev/null 2>&1 || true
-    systemctl restart ssh \
-        || die "could not start SSH; see: journalctl -u ssh"
+    if ssh_ports_listening; then
+        log "SSH ports 22/2222/2223 are already listening; skipping service restart"
+    else
+        warn "SSH listener set needs updating; restarting ssh.service once"
+        systemctl restart ssh \
+            || die "could not start SSH; see: journalctl -u ssh"
+    fi
 fi
 SSH_OK=0
 for _ in 1 2 3 4 5; do
