@@ -12562,6 +12562,45 @@ def main_updater_menu():
     os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)])
 
 
+def _main_bandwidth_menu():
+    """Show the VPS-wide vnStat bandwidth totals from the main menu."""
+    _clear()
+    print(_accent("  VPS BANDWIDTH · vnStat"))
+    try:
+        data = bandwidth_data()
+    except Exception as exc:
+        print(_warn(f"  Could not read bandwidth: {exc}"))
+        _pause()
+        return
+
+    totals = data.get("totals")
+    if totals:
+        print()
+        print(_head("  TODAY"))
+        print(f"  Download (RX) : {format_bytes(totals['today_down'])}")
+        print(f"  Upload   (TX) : {format_bytes(totals['today_up'])}")
+        print()
+        print(_head("  THIS MONTH"))
+        print(f"  Download (RX) : {format_bytes(totals['month_down'])}")
+        print(f"  Upload   (TX) : {format_bytes(totals['month_up'])}")
+    else:
+        print(_warn("  vnStat totals are not available yet."))
+        print("  Check that vnstat is installed and vnstat.service is running.")
+
+    interfaces = data.get("interfaces") or []
+    if interfaces:
+        print()
+        print(_head("  INTERFACES SINCE BOOT"))
+        for item in interfaces:
+            print(f"  {item['name']:<12} RX {format_bytes(item['received'])}"
+                  f"  TX {format_bytes(item['sent'])}")
+
+    if not data.get("vnstat"):
+        print(_warn("  vnStat command is not installed; interface counters only."))
+    print()
+    _pause()
+
+
 def interactive(state):
     menus = [
         ("SSH", "22 · WS · SSL", lambda: _protocol_menu(state, "ssh")),
@@ -12586,6 +12625,8 @@ def interactive(state):
          lambda: _web_panel_menu(state)),
         ("Auto Reboot", "6h · 12h · 24h · 30d",
          lambda: _auto_reboot_menu(state)),
+        ("Bandwidth", "vnStat · VPS RX/TX traffic",
+         _main_bandwidth_menu),
     ]
     while True:
         _clear()
