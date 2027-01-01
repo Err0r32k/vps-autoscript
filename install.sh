@@ -2406,7 +2406,6 @@ if ! ss -uln | awk '{print $4}' | grep -E '[:.]53$' >/dev/null; then
 fi
 echo "SlowDNS up: iodine on $LISTEN_IP:53/udp for $NS_DOMAIN, tunnel 10.10.0.1/24."
 echo "Clients need an iodine client, that subdomain and the password."
-echo "Check the delegation from elsewhere with: dig +short NS $NS_DOMAIN"
 EOF
 chmod 755 "$LIB_DIR/slowdns-setup.sh"
 
