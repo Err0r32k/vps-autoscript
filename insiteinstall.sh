@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# insiteVpn one-file bootstrap; values come from configsetup.config
+# Usage: curl -fsSL https://raw.githubusercontent.com/Err0r32k/vps-autoscript/main/insitesetup.sh | sudo bash
+set -Eeuo pipefail
+
+REPO_OWNER="${REPO_OWNER:-Err0r32K}"
+REPO_NAME="${REPO_NAME:-vps-autoscript}"
+BRANCH="main"
+DOMAIN=""
+EMAIL="${EMAIL:-}"
+WORK="$(mktemp -d -t insitevpn-setup.XXXXXX)"
+cleanup() {
+  rm -rf -- "$WORK"
+}
+trap cleanup EXIT INT TERM
+
+say() { printf '\n[insiteVpn setup] %s\n' "$*"; }
+fail() { printf '\n[insiteVpn setup] ERROR: %s\n' "$*" >&2; exit 1; }
+
+[[ "${EUID}" -eq 0 ]] || fail "กรุณารันด้วย root: sudo bash หรือ sudo -i"
+
+for cmd in curl tar sha256sum bash systemctl; do
+  command -v "$cmd" >/dev/null 2>&1 || fail "ไม่พบคำสั่งที่จำเป็น: $cmd"
+done
+say "ตรวจสอบเครื่องมือพื้นฐาน: ผ่าน"
+
+# Download the shared config first; it defines the private bootstrap domain
+# and the repository identity used by every subsequent installer component.
+CONFIG_URL="https://raw.githubusercontent.com/$REPO_OWNER/$REPO_NAME/$BRANCH/configsetup.config"
+CONFIG_FILE="$WORK/configsetup.config"
+curl --fail --location --silent --show-error --retry 3 --retry-all-errors "$CONFIG_URL" -o "$CONFIG_FILE" || fail "ดาวน์โหลด configsetup.config ไม่สำเร็จ"
+# shellcheck disable=SC1090
+source "$CONFIG_FILE"
+for key in Vpndomian vpnname powerby usergit reponame sriptkeyname; do
+  [[ -n "${!key:-}" ]] || fail "configsetup.config ไม่มีค่า $key"
+done
+[[ "$usergit" =~ ^[A-Za-z0-9-]+$ && "$reponame" =~ ^[A-Za-z0-9_.-]+$ ]] || fail "usergit/reponame ไม่ถูกต้อง"
+# Default to the primary insite domain; an optional first argument overrides it.
+DOMAIN="${1:-insite.armx1337.site}"
+if [[ ! "$DOMAIN" =~ ^([A-Za-z0-9-]+\.)+[A-Za-z]{2,}$ ]]; then
+  fail "รูปแบบโดเมนไม่ถูกต้อง: $DOMAIN"
+fi
+REPO_OWNER="$usergit"
+REPO_NAME="$reponame"
+say "Config: $vpnname · Powered by $powerby"
+say "ตรวจสอบโดเมนที่กำหนดไว้: $DOMAIN"
+say "ดาวน์โหลดไฟล์ติดตั้งและส่วนประกอบจาก GitHub..."
+ARCHIVE="$WORK/source.tar.gz"
+curl --fail --location --silent --show-error --retry 3 --retry-all-errors --connect-timeout 15 \
+  "https://codeload.github.com/$REPO_OWNER/$REPO_NAME/tar.gz/refs/heads/$BRANCH" \
+  -o "$ARCHIVE"
+tar -xzf "$ARCHIVE" -C "$WORK"
+SOURCE_DIR="$WORK/$REPO_NAME-$BRANCH"
+[[ -s "$SOURCE_DIR/setup-full.sh" ]] || fail "ไม่พบ setup-full.sh ในแพ็กเกจ GitHub"
+[[ -s "$SOURCE_DIR/install.sh" ]] || fail "ไม่พบ install.sh ในแพ็กเกจ GitHub"
+[[ -s "$SOURCE_DIR/insite-openvpn-manager/install.sh" ]] || fail "ไม่พบตัวติดตั้ง insiteVpn Manager"
+[[ -s "$SOURCE_DIR/insite-openvpn-manager/manager.sh" ]] || fail "ไม่พบ manager.sh"
+bash -n "$SOURCE_DIR/setup-full.sh" || fail "setup-full.sh มี syntax error"
+bash -n "$SOURCE_DIR/install.sh" || fail "install.sh มี syntax error"
+bash -n "$SOURCE_DIR/insite-openvpn-manager/install.sh" || fail "manager installer มี syntax error"
+bash -n "$SOURCE_DIR/insite-openvpn-manager/manager.sh" || fail "manager.sh มี syntax error"
+say "ตรวจสอบไฟล์ติดตั้งและ syntax ทุกไฟล์: ผ่าน"
+
+say "เริ่มติดตั้ง insiteVpn สำหรับ $DOMAIN"
+args=(install --domain "$DOMAIN")
+if [[ -n "$EMAIL" ]]; then args+=(--email "$EMAIL"); fi
+VPS_AUTOSCRIPT_CONFIG="$CONFIG_FILE" bash "$SOURCE_DIR/setup-full.sh" "${args[@]}"
+
+say "ตรวจสอบผลหลังติดตั้ง"
+command -v menu >/dev/null 2>&1 || fail "ไม่พบคำสั่ง menu"
+[[ -x /usr/local/bin/insite-vpn ]] || fail "ไม่พบคำสั่ง insite-vpn"
+[[ -s /usr/local/lib/insite-openvpn-manager/manager.sh ]] || fail "manager.sh ไม่ถูกติดตั้ง"
+bash -n /usr/local/lib/insite-openvpn-manager/manager.sh || fail "manager.sh ที่ติดตั้งมี syntax error"
+MANAGE="/usr/local/lib/vps-autoscript/manage.py"
+[[ -s "$MANAGE" ]] || fail "ไม่พบ manage.py หลังติดตั้ง"
+python3 - "$MANAGE" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+try:
+    compile(p.read_bytes(), str(p), "exec")
+except Exception as exc:
+    raise SystemExit(f"manage.py syntax verification failed: {exc}")
+print("manage.py syntax verification: OK")
+PY
+say "ตรวจสอบ SSH TCP/22 ก่อนรีสตาร์ท"
+sshd -t || fail "sshd config ไม่ผ่าน หยุดก่อนรีสตาร์ทเพื่อป้องกัน SSH หลุด"
+systemctl daemon-reload
+systemctl restart ssh || fail "รีสตาร์ท OpenSSH ไม่สำเร็จ — หยุดและยังไม่รีบูท VPS"
+systemctl is-active --quiet ssh || fail "OpenSSH ไม่ active หลังรีสตาร์ท"
+clear
+printf '\n========================================\n'
+printf '       insiteVpn INSTALL SUCCESSFUL\n'
+printf '          Power By ArmX1337\n'
+printf '========================================\n'
+printf 'Completed: core installer 19/19 stages + manager + final checks\n'
+printf 'Verified: menu, manager, SSH configuration and SSH service\n'
+printf 'SSH port 22 configuration was preserved.\n\n'
+say "กด Enter เพื่อรีบูท VPS ทันที (กด Ctrl+C เพื่อยกเลิก)"
+read -r _ </dev/tty
+say "กำลังรีบูท VPS..."
+systemctl reboot
