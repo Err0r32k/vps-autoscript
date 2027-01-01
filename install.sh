@@ -59,6 +59,15 @@
 set -Eeuo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# Public install entrypoint: use the single canonical insiteinstall bootstrap.
+# The bootstrap sets this flag only when invoking this file as the internal core engine.
+if [[ "${INSITE_INSTALL_INTERNAL:-0}" != "1" ]]; then
+    [[ -s "$ROOT_DIR/insiteinstall.sh" ]] || {
+        echo "ERROR: canonical installer missing: $ROOT_DIR/insiteinstall.sh" >&2
+        exit 1
+    }
+    exec bash "$ROOT_DIR/insiteinstall.sh" "$@"
+fi
 CONFIG_FILE="${VPS_AUTOSCRIPT_CONFIG:-}"
 if [[ -z "$CONFIG_FILE" && -s /etc/vps-autoscript/configsetup.config ]]; then
     CONFIG_FILE="/etc/vps-autoscript/configsetup.config"
