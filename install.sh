@@ -273,6 +273,9 @@ if [[ "$(uname -m)" != "x86_64" ]]; then
     die "unsupported architecture: $(uname -m). This supports x86_64 only (the pinned Hysteria2 binary is amd64); nothing has been changed."
 fi
 
+log "Updating package lists before installation"
+apt-get update -y
+
 mkdir -p "$(dirname "$LOG_FILE")" "$STATE_DIR" "$LIB_DIR"
 # Keep the operator's shared config outside the Git checkout so updates
 # cannot replace local settings. Never overwrite an existing VPS config.
