@@ -477,12 +477,31 @@ systemctl disable --now iodined.service >/dev/null 2>&1 || true
 # domain, and stays in "systemctl --failed" forever unless reset.
 systemctl reset-failed iodined.service >/dev/null 2>&1 || true
 
-# --- IPv4, forced (a dual-stack VPS must not end up configured for IPv6) --
-SERVER_IPV4="$(curl -4 -fsS --max-time 10 https://api.ipify.org || true)"
-if [[ ! "$SERVER_IPV4" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    SERVER_IPV4="$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}')"
+# --- Public IPv4 and domain A-record validation --------------------------
+# Resolve the VPS public IPv4. On AWS, query IMDSv2 first; otherwise use
+# an external IPv4 reflector. Never fall back to the private interface IP:
+# that would create a false DNS mismatch on NAT-based VPS/EC2 instances.
+SERVER_IPV4=""
+IMDS_TOKEN="$(curl --noproxy '*' -fsS --connect-timeout 2 --max-time 3 \
+    -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' \
+    http://169.254.169.254/latest/api/token 2>/dev/null || true)"
+if [[ -n "$IMDS_TOKEN" ]]; then
+    SERVER_IPV4="$(curl --noproxy '*' -fsS --connect-timeout 2 --max-time 3 \
+        -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" \
+        http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null || true)"
 fi
-[[ "$SERVER_IPV4" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "could not detect the server IPv4"
+if [[ ! "$SERVER_IPV4" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+    SERVER_IPV4="$(curl -4 -fsS --max-time 10 https://api.ipify.org 2>/dev/null || true)"
+fi
+valid_ipv4() {
+    local ip="$1" octet
+    [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+    IFS=. read -r -a octets <<< "$ip"
+    for octet in "${octets[@]}"; do
+        [[ "$octet" =~ ^[0-9]+$ ]] && ((10#$octet <= 255)) || return 1
+    done
+}
+valid_ipv4 "$SERVER_IPV4" || die "could not detect the VPS public IPv4 (AWS IMDSv2 and ipify both failed)"
 IFACE="$(ip -4 route show default | awk '{print $5; exit}')"
 [[ -n "$IFACE" ]] || die "could not detect the default network interface"
 log "Server IPv4: $SERVER_IPV4 on $IFACE"
