@@ -110,7 +110,7 @@ bash -n "$SOURCE_DIR/insite-openvpn-manager/manager.sh" || fail "manager.sh ม�
 say "ตรวจสอบไฟล์ติดตั้งและ syntax ทุกไฟล์: ผ่าน"
 
 say "เริ่มติดตั้ง insiteVpn สำหรับ $DOMAIN"
-args=(install --domain "$DOMAIN" --skip-dns-check)
+args=(install --domain "$DOMAIN")
 if [[ -n "$EMAIL" ]]; then args+=(--email "$EMAIL"); fi
 INSITE_INSTALL_INTERNAL=1 VPS_AUTOSCRIPT_CONFIG="$CONFIG_FILE" bash "$SOURCE_DIR/setup-full.sh" "${args[@]}"
 
