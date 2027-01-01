@@ -3,6 +3,14 @@
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# Public install entrypoint: route through the canonical insiteinstall bootstrap.
+if [[ "${INSITE_INSTALL_INTERNAL:-0}" != "1" ]]; then
+  [[ -s "$ROOT/insiteinstall.sh" ]] || {
+    echo "ERROR: canonical installer missing: $ROOT/insiteinstall.sh" >&2
+    exit 1
+  }
+  exec bash "$ROOT/insiteinstall.sh" "$@"
+fi
 INSTALLER="$ROOT/install.sh"
 MANAGER_INSTALLER="$ROOT/insite-openvpn-manager/install.sh"
 CONFIG_FILE="${VPS_AUTOSCRIPT_CONFIG:-}"
@@ -183,7 +191,7 @@ run_full_install() {
   [[ -s "$INSTALLER" ]] || { echo "ERROR: install.sh missing or empty." >&2; exit 1; }
   [[ -s "$MANAGER_INSTALLER" ]] || { echo "ERROR: manager installer missing or empty." >&2; exit 1; }
   [[ -s "$ROOT/insite-openvpn-manager/manager.sh" ]] || { echo "ERROR: manager.sh missing or empty." >&2; exit 1; }
-  bash "$INSTALLER" "$@"
+  INSITE_INSTALL_INTERNAL=1 bash "$INSTALLER" "$@"
   install_manager
 }
 
@@ -207,7 +215,7 @@ case "${1:-}" in
       echo "Project is not a git checkout: $ROOT" >&2
       exit 1
     fi
-    bash "$INSTALLER"
+    INSITE_INSTALL_INTERNAL=1 bash "$INSTALLER"
     install_manager
     echo "Update completed. Run: menu"
     ;;
