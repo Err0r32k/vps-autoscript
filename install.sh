@@ -2937,10 +2937,9 @@ cat > /etc/logrotate.d/vps-autoscript <<EOF
 EOF
 
 systemctl daemon-reload
-# Auto reboot, through manage.py: fresh box stays off with no units, a
-# rerun keeps the stored 6h/12h/24h/30d choice and a healthy timer's
-# countdown, and an enabled legacy daily timer migrates to 24h.
-AUTO_REBOOT_SUMMARY="$("$LIB_DIR/manage.py" auto-reboot ensure)"
+# Keep automatic reboot disabled after every install/update.
+# The operator can still enable a schedule explicitly from the menu later.
+AUTO_REBOOT_SUMMARY="$("$LIB_DIR/manage.py" auto-reboot off)"
 systemctl enable --now vps-autoscript-stunnel ssh-ws ovpn-ws \
     vps-autoscript-ssh-payload \
     vps-autoscript-udpgw@7100 vps-autoscript-udpgw@7200 \
