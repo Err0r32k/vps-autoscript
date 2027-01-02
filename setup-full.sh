@@ -260,9 +260,8 @@ HELP
         echo "========================================"
         echo "Completed: core installer (19 stages) + manager + menu checks"
         echo "All required files and commands verified."
-        echo "Press Enter to reboot VPS now (Ctrl+C to cancel)."
-        read -r _ </dev/tty
-        systemctl reboot
+        echo "Automatic reboot: OFF"
+        echo "SSH TCP/22 was preserved; no reboot was performed."
         ;;
       2) install_manager; exec /usr/local/bin/insite-vpn ;;
       0) exit 0 ;;
